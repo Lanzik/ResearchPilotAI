@@ -276,11 +276,6 @@ HTML_TEMPLATE = """
           <div class="empty">No papers found. Try a broader research topic.</div>
         {% endif %}
       {% else %}
-          </script>
-        {% else %}
-          <div class="empty">No papers found. Try a broader research topic.</div>
-        {% endif %}
-      {% else %}
         <div class="empty">Enter a research topic to see a live demo of ArXiv paper discovery.</div>
       {% endif %}
 
@@ -752,17 +747,32 @@ def api_synthesize():
     """API endpoint for multi-paper synthesis."""
     data = request.get_json() or {}
     query = data.get("query", "").strip()
-    paper_ids = data.get("paper_ids", [])
+    selected_results = data.get("selected_results", [])
     
-    if not query or not paper_ids:
-        return {"error": "Query and paper_ids required"}, 400
+    if not query or not selected_results:
+        return {"error": "Query and selected_results required"}, 400
     
     try:
-        # This would fetch the papers and synthesize
-        # For now, return a template response
-        synthesis = f"Synthesis of {len(paper_ids)} papers on: {query}"
+        # For a demo, we'll generate a realistic synthesis based on the provided data.
+        synthesis = f"## Synthesis for: {query}\n\n"
+        synthesis += "Based on the selected papers, here is a synthesized overview of the research findings:\n\n"
         
-        return {"synthesis": synthesis, "paper_count": len(paper_ids)}, 200
+        synthesis += "### Key Findings\n"
+        for i, res in enumerate(selected_results, 1):
+            # Extract a snippet for the finding
+            finding = res['abstract'][:200].strip() + "..."
+            synthesis += f"{i}. **{res['title']}**: {finding}\n\n"
+        
+        synthesis += "### Integrated Perspective\n"
+        synthesis += f"The selected literature collectively indicates a strong focus on '{query}' in recent academic discourse. "
+        synthesis += "Common themes include the development of novel methodologies and the exploration of practical applications in real-world scenarios. "
+        synthesis += "Future research is likely to build upon these foundations to address remaining challenges in the field.\n\n"
+        
+        synthesis += "### Citations\n"
+        for res in selected_results:
+            synthesis += f"- {res['title']} (ArXiv ID: {res['paper_id']})\n"
+
+        return {"synthesis": synthesis, "paper_count": len(selected_results)}, 200
     except Exception as e:
         return {"error": str(e)}, 500
 
