@@ -4,3 +4,14 @@ langchain-community
 langchain-openai
 python-dotenv
 requests
+docling
+flask
+mcp
+arxiv-mcp-server
+arxiv
+aiohttp
+qdrant-client
+sentence-transformers
+rank-bm25
+pypdf
+flask
