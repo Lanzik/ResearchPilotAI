@@ -1,10 +1,11 @@
 const API_BASE_URL = 'http://localhost:8001';
+const PAPERS_PER_PAGE = 5;
 
 const state = {
     currentSearchResults: [],
     lastAgenticSearch: null,
     streaming: false,
-    renderedPaperKeys: new Set(),
+    papersPage: 1,
     visibleSynthesis: '',
     pendingSynthesisText: '',
     typingFrameId: null,
@@ -102,6 +103,19 @@ function getPaperKey(paper) {
     return `${paper.source || 'unknown'}::${paper.title || 'untitled'}`;
 }
 
+function getTotalPaperPages() {
+    return Math.max(1, Math.ceil(state.currentSearchResults.length / PAPERS_PER_PAGE));
+}
+
+function getPaginatedPapers() {
+    const totalPages = getTotalPaperPages();
+    if (state.papersPage > totalPages) {
+        state.papersPage = totalPages;
+    }
+    const start = (state.papersPage - 1) * PAPERS_PER_PAGE;
+    return state.currentSearchResults.slice(start, start + PAPERS_PER_PAGE);
+}
+
 function stopTypingAnimation() {
     if (state.typingFrameId) {
         cancelAnimationFrame(state.typingFrameId);
@@ -179,7 +193,7 @@ function initStreamingSearchState(query) {
     stopTypingAnimation();
     state.streaming = true;
     state.currentSearchResults = [];
-    state.renderedPaperKeys = new Set();
+    state.papersPage = 1;
     state.visibleSynthesis = '';
     state.pendingSynthesisText = '';
     state.selectedPaperKeys = new Set();
@@ -378,8 +392,8 @@ function renderSearchResults() {
                 <button id="analyzeSelectedBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Analyze selected</button>
             </div>
             <div id="papersGrid" class="grid grid-cols-1 gap-4"></div>
+            <div id="papersPagination"></div>
         `;
-        state.renderedPaperKeys = new Set();
     }
 
     const summaryLine = document.getElementById('agentSummaryLine');
@@ -392,10 +406,17 @@ function renderSearchResults() {
     const followUpList = document.getElementById('followUpQueriesList');
     const synthesisText = document.getElementById('synthesisText');
     const papersCount = document.getElementById('papersCount');
-    const papersGrid = document.getElementById('papersGrid');
 
     summaryLine.textContent = `${data.total_papers || 0} unique papers · ${elements.searchInput.value.trim()}`;
-    papersCount.textContent = `${state.currentSearchResults.length} papers found`;
+    const totalPapers = state.currentSearchResults.length;
+    const totalPages = getTotalPaperPages();
+    if (totalPages > 1) {
+        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
+        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, totalPapers);
+        papersCount.textContent = `${totalPapers} papers found · showing ${start}–${end}`;
+    } else {
+        papersCount.textContent = `${totalPapers} papers found`;
+    }
 
     const selectionBar = document.getElementById('selectionBar');
     const selectedCount = document.getElementById('selectedCount');
@@ -436,24 +457,59 @@ function renderSearchResults() {
 
     synthesisText.textContent = state.visibleSynthesis || '';
 
-    const paperKeys = new Set(state.currentSearchResults.map(getPaperKey));
-    if (state.renderedPaperKeys.size > paperKeys.size) {
-        papersGrid.innerHTML = '';
-        state.renderedPaperKeys = new Set();
+    renderPapersGrid();
+}
+
+function renderPaginationControls() {
+    const totalPages = getTotalPaperPages();
+    if (totalPages <= 1) {
+        return '';
     }
 
-    state.currentSearchResults.forEach((paper, index) => {
-        const key = getPaperKey(paper);
-        if (state.renderedPaperKeys.has(key)) {
-            return;
-        }
-        papersGrid.insertAdjacentHTML('beforeend', renderPaperCard(paper, index));
-        state.renderedPaperKeys.add(key);
-        const checkbox = papersGrid.querySelector(`.paper-select[data-paper-key="${CSS.escape(key)}"]`);
-        if (checkbox) {
-            checkbox.addEventListener('change', onPaperSelectChange);
-        }
+    const pageButtons = [];
+    for (let page = 1; page <= totalPages; page += 1) {
+        const isActive = page === state.papersPage;
+        pageButtons.push(`
+            <button
+                type="button"
+                data-page="${page}"
+                class="pagination-btn px-3 py-1.5 rounded-lg text-sm font-medium transition ${isActive ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}"
+                ${isActive ? 'aria-current="page"' : ''}
+            >${page}</button>
+        `);
+    }
+
+    return `
+        <nav id="papersPaginationNav" class="flex flex-wrap items-center justify-center gap-2 mt-6" aria-label="Papers pagination">
+            <button
+                type="button"
+                id="prevPageBtn"
+                class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                ${state.papersPage <= 1 ? 'disabled' : ''}
+            >Previous</button>
+            ${pageButtons.join('')}
+            <button
+                type="button"
+                id="nextPageBtn"
+                class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                ${state.papersPage >= totalPages ? 'disabled' : ''}
+            >Next</button>
+        </nav>
+    `;
+}
+
+function renderPapersGrid() {
+    const papersGrid = document.getElementById('papersGrid');
+    const paginationContainer = document.getElementById('papersPagination');
+    if (!papersGrid || !paginationContainer) return;
+
+    const pagePapers = getPaginatedPapers();
+    papersGrid.innerHTML = pagePapers.map((paper, index) => renderPaperCard(paper, index)).join('');
+    papersGrid.querySelectorAll('.paper-select').forEach(checkbox => {
+        checkbox.addEventListener('change', onPaperSelectChange);
     });
+
+    paginationContainer.innerHTML = renderPaginationControls();
 }
 
 function onPaperSelectChange(event) {
@@ -622,6 +678,22 @@ async function sendCollectionChat() {
     }
 }
 
+function goToPapersPage(page) {
+    const totalPages = getTotalPaperPages();
+    const nextPage = Math.min(Math.max(1, page), totalPages);
+    if (nextPage === state.papersPage) return;
+    state.papersPage = nextPage;
+    renderPapersGrid();
+    const papersCount = document.getElementById('papersCount');
+    if (papersCount && totalPages > 1) {
+        const total = state.currentSearchResults.length;
+        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
+        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, total);
+        papersCount.textContent = `${total} papers found · showing ${start}–${end}`;
+    }
+    document.getElementById('papersGrid')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 function bindSelectionControls() {
     elements.searchResultsContainer.addEventListener('click', (event) => {
         if (event.target.id === 'selectAllPapersBtn') {
@@ -632,6 +704,15 @@ function bindSelectionControls() {
         }
         if (event.target.id === 'analyzeSelectedBtn') {
             analyzeSelectedPapers();
+        }
+        if (event.target.id === 'prevPageBtn') {
+            goToPapersPage(state.papersPage - 1);
+        }
+        if (event.target.id === 'nextPageBtn') {
+            goToPapersPage(state.papersPage + 1);
+        }
+        if (event.target.classList.contains('pagination-btn')) {
+            goToPapersPage(parseInt(event.target.dataset.page, 10));
         }
     });
     document.getElementById('chatSendBtn')?.addEventListener('click', sendCollectionChat);
