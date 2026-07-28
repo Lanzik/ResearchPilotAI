@@ -2,13 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
-from app.db.base import Base, engine
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="ResearchPilot Paper Discovery",
-        description="Multi-source paper discovery API for the ResearchPilot research assistant.",
+        title="ResearchPilot Agentic Search",
+        description="Agentic paper search powered by local Ollama and multi-source discovery.",
         version="0.1.0",
     )
 
@@ -20,7 +19,6 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    Base.metadata.create_all(bind=engine)
     app.include_router(api_router)
 
     @app.get("/health")

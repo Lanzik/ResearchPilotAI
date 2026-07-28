@@ -1,36 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, Field
-
-
-class AgentRunRequest(BaseModel):
-    query: str = Field(..., min_length=1, description="Research query or topic")
-    max_results: int = Field(10, ge=1, le=50, description="Maximum papers to discover")
-    sources: list[str] = Field(
-        default_factory=list,
-        description="Optional source filter (arxiv, semantic_scholar, openalex)",
-    )
-
-
-class AgentStepResponse(BaseModel):
-    agent_name: str
-    output: Any
-    metadata: dict = {}
-
-
-class AgentRunResponse(BaseModel):
-    query: str
-    steps: list[AgentStepResponse]
-    final_output: Any
 
 
 class AgentStatusResponse(BaseModel):
     llm_enabled: bool
     llm_provider: str | None = None
     llm_model: str | None = None
-    available_agents: list[str]
 
 
 class IterativeResearchRequest(BaseModel):

@@ -10,8 +10,6 @@ class PaperSource(StrEnum):
     ARXIV = "arxiv"
     SEMANTIC_SCHOLAR = "semantic_scholar"
     OPENALEX = "openalex"
-    ELICIT = "elicit"
-    CONSENSUS = "consensus"
 
 
 @dataclass

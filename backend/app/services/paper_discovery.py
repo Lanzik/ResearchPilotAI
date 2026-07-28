@@ -2,18 +2,12 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import TYPE_CHECKING
 
-from app.services.ranking import RelevanceRanker
 from app.services.sources.arxiv import ArxivSource
 from app.services.sources.base import BasePaperSource
-from app.services.sources.consensus import ConsensusSource
-from app.services.sources.elicit import ElicitSource
 from app.services.sources.openalex import OpenAlexSource
 from app.services.sources.semantic_scholar import SemanticScholarSource
-
-if TYPE_CHECKING:
-    from app.models.paper import Paper
+from app.models.paper import Paper
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +20,7 @@ class PaperDiscoveryService:
         sources: list[BasePaperSource] | None = None,
         max_workers: int = 4,
         deduplicate: bool = True,
-        ranker: RelevanceRanker | None = None,
     ):
-        # Default MVP sources: free, keyless APIs only.
         self.sources = sources or [
             ArxivSource(),
             SemanticScholarSource(),
@@ -36,7 +28,6 @@ class PaperDiscoveryService:
         ]
         self.max_workers = max_workers
         self.deduplicate = deduplicate
-        self.ranker = ranker
 
     def search(self, query: str, max_results: int = 10) -> list[Paper]:
         """Search all configured sources, merge, deduplicate, and rank results."""
@@ -62,12 +53,7 @@ class PaperDiscoveryService:
         if self.deduplicate:
             all_papers = self._deduplicate(all_papers)
 
-        if self.ranker:
-            all_papers = self.ranker.rank(query, all_papers)
-        else:
-            # Simple ranking: prefer papers with more citations, then more authors.
-            all_papers.sort(key=self._rank_score, reverse=True)
-
+        all_papers.sort(key=self._rank_score, reverse=True)
         return all_papers[:max_results]
 
     @staticmethod

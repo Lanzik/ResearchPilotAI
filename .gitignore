@@ -4,8 +4,3 @@ __pycache__/
 .pytest_cache/
 
 .venv/
-backend/src/test.py
-*.db
-researchpilot.db
-chroma_data/
-
