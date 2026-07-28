@@ -6,15 +6,10 @@ const state = {
     lastAgenticSearch: null,
     streaming: false,
     papersPage: 1,
-    visibleSynthesis: '',
-    pendingSynthesisText: '',
-    typingFrameId: null,
     selectedPaperKeys: new Set(),
-    collectionId: null,
-    collectionMetadata: [],
-    collectionSynthesis: '',
-    chatHistory: [],
-    collectionLoading: false,
+    collectionTabs: [],
+    activeCollectionTabId: null,
+    nextCollectionTabNum: 1,
 };
 
 const elements = {
@@ -27,10 +22,17 @@ const elements = {
     llmStatusBadge: document.getElementById('llmStatusBadge'),
     tryQueries: document.querySelectorAll('.try-query'),
     sourceCheckboxes: document.querySelectorAll('.source-checkbox'),
-    searchResultsContainer: document.getElementById('searchResultsContainer'),
+    searchProgressContainer: document.getElementById('searchProgressContainer'),
+    papersListContainer: document.getElementById('papersListContainer'),
+    collectionWorkspace: document.getElementById('collectionWorkspace'),
+    collectionTabsBar: document.getElementById('collectionTabsBar'),
+    collectionTabContent: document.getElementById('collectionTabContent'),
+    selectionDock: document.getElementById('selectionDock'),
+    dockSelectedCount: document.getElementById('dockSelectedCount'),
 };
 
 function setLoading(button, isLoading, loadingText = 'Loading...') {
+    if (!button) return;
     if (isLoading) {
         button.disabled = true;
         button.dataset.originalText = button.textContent.trim();
@@ -39,18 +41,6 @@ function setLoading(button, isLoading, loadingText = 'Loading...') {
         button.disabled = false;
         button.textContent = button.dataset.originalText || button.textContent;
     }
-}
-
-function showLoading(container) {
-    container.innerHTML = `
-        <div class="space-y-4">
-            <div class="h-24 bg-white rounded-xl border border-slate-200 p-6 animate-pulse">
-                <div class="h-4 bg-slate-200 rounded w-3/4 mb-3"></div>
-                <div class="h-3 bg-slate-200 rounded w-1/2 mb-2"></div>
-                <div class="h-3 bg-slate-200 rounded w-full"></div>
-            </div>
-        </div>
-    `;
 }
 
 function showError(container, message) {
@@ -116,40 +106,8 @@ function getPaginatedPapers() {
     return state.currentSearchResults.slice(start, start + PAPERS_PER_PAGE);
 }
 
-function stopTypingAnimation() {
-    if (state.typingFrameId) {
-        cancelAnimationFrame(state.typingFrameId);
-        state.typingFrameId = null;
-    }
-}
-
-function syncSynthesisText() {
-    const synthesisText = document.getElementById('synthesisText');
-    if (synthesisText) {
-        synthesisText.textContent = state.visibleSynthesis;
-    }
-}
-
-function stepTypingAnimation() {
-    if (!state.pendingSynthesisText.length) {
-        state.typingFrameId = null;
-        return;
-    }
-
-    const charsPerFrame = 1;
-    state.visibleSynthesis += state.pendingSynthesisText.slice(0, charsPerFrame);
-    state.pendingSynthesisText = state.pendingSynthesisText.slice(charsPerFrame);
-    syncSynthesisText();
-
-    state.typingFrameId = requestAnimationFrame(stepTypingAnimation);
-}
-
-function queueSynthesisText(text) {
-    if (!text) return;
-    state.pendingSynthesisText += text;
-    if (!state.typingFrameId) {
-        state.typingFrameId = requestAnimationFrame(stepTypingAnimation);
-    }
+function getCollectionTab(tabId) {
+    return state.collectionTabs.find(tab => tab.tabId === tabId);
 }
 
 function renderPaperCard(paper, index) {
@@ -190,12 +148,9 @@ function renderPaperCard(paper, index) {
 }
 
 function initStreamingSearchState(query) {
-    stopTypingAnimation();
     state.streaming = true;
     state.currentSearchResults = [];
     state.papersPage = 1;
-    state.visibleSynthesis = '';
-    state.pendingSynthesisText = '';
     state.selectedPaperKeys = new Set();
     state.lastAgenticSearch = {
         query,
@@ -204,7 +159,6 @@ function initStreamingSearchState(query) {
         search_log: [],
         follow_up_queries: [],
         papers: [],
-        synthesis: '',
         statusMessage: 'Starting agent…',
     };
     renderSearchResults();
@@ -244,29 +198,12 @@ function applyStreamEvent(event) {
                 }
             }
             break;
-        case 'synthesis_chunk':
-            data.synthesis = (data.synthesis || '') + (event.chunk || '');
-            queueSynthesisText(event.chunk || '');
-            break;
         case 'result':
-            const output = event.output || {};
             state.lastAgenticSearch = {
-                ...output,
+                ...event.output,
                 statusMessage: null,
             };
-            state.currentSearchResults = output.papers || [];
-            {
-                const finalSynthesis = output.synthesis || '';
-                const alreadyScheduled = state.visibleSynthesis + state.pendingSynthesisText;
-                if (finalSynthesis.startsWith(alreadyScheduled)) {
-                    queueSynthesisText(finalSynthesis.slice(alreadyScheduled.length));
-                } else {
-                    stopTypingAnimation();
-                    state.visibleSynthesis = '';
-                    state.pendingSynthesisText = '';
-                    queueSynthesisText(finalSynthesis);
-                }
-            }
+            state.currentSearchResults = event.output?.papers || [];
             break;
         default:
             break;
@@ -322,7 +259,7 @@ async function searchPapers() {
         .filter(cb => cb.checked)
         .map(cb => cb.value);
 
-    setLoading(elements.searchBtn, true, 'Agent thinking…');
+    setLoading(elements.searchBtn, true, 'Searching…');
     initStreamingSearchState(query);
 
     try {
@@ -336,6 +273,7 @@ async function searchPapers() {
                 max_results_per_query: maxResults,
                 initial_queries: 3,
                 deep_search: deepSearch,
+                skip_synthesis: true,
                 sources: selectedSources,
             }),
         });
@@ -345,12 +283,14 @@ async function searchPapers() {
     } catch (err) {
         state.streaming = false;
         showError(
-            elements.searchResultsContainer,
-            err.message || 'Agentic search failed. Is the backend running with Ollama?'
+            elements.searchProgressContainer,
+            err.message || 'Search failed. Is the backend running with Ollama?'
         );
+        elements.papersListContainer.innerHTML = '';
     } finally {
         state.streaming = false;
         setLoading(elements.searchBtn, false);
+        renderSearchResults();
     }
 }
 
@@ -358,17 +298,18 @@ function renderSearchResults() {
     const data = state.lastAgenticSearch;
     if (!data) {
         showEmpty(
-            elements.searchResultsContainer,
+            elements.searchProgressContainer,
             'Ask a research question',
-            'The agent will plan search queries, search paper sources, and synthesize results.'
+            'The agent will plan search queries and find relevant papers. Select papers to open a collection tab.'
         );
+        elements.papersListContainer.innerHTML = '';
         return;
     }
 
-    if (!document.getElementById('agentSynthesisCard')) {
-        elements.searchResultsContainer.innerHTML = `
-            <div id="agentSynthesisCard" class="bg-white rounded-xl border border-slate-200 p-6 mb-4 fade-in">
-                <h3 class="text-lg font-semibold text-slate-900 mb-1">Agent synthesis</h3>
+    if (!document.getElementById('searchProgressCard')) {
+        elements.searchProgressContainer.innerHTML = `
+            <div id="searchProgressCard" class="bg-white rounded-xl border border-slate-200 p-6 mb-4 fade-in">
+                <h3 class="text-lg font-semibold text-slate-900 mb-1">Search results</h3>
                 <p id="agentSummaryLine" class="text-sm text-slate-600 mb-4"></p>
                 <div id="agentStatus" class="mb-4"></div>
                 <div id="plannedQueriesSection" class="mb-4 hidden">
@@ -383,13 +324,18 @@ function renderSearchResults() {
                     <p class="text-sm font-medium text-slate-700 mb-1">Follow-up queries</p>
                     <div id="followUpQueriesList" class="flex flex-wrap gap-2"></div>
                 </div>
-                <div id="synthesisText" class="synthesis-text text-slate-700 whitespace-pre-wrap"></div>
             </div>
+        `;
+
+        elements.papersListContainer.innerHTML = `
             <p id="papersCount" class="text-sm text-slate-600 mb-2"></p>
-            <div id="selectionBar" class="hidden flex flex-wrap items-center gap-3 mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span id="selectedCount" class="text-sm text-slate-700">0 selected</span>
-                <button id="selectAllPapersBtn" type="button" class="text-sm text-indigo-600 hover:text-indigo-700">Select all</button>
-                <button id="analyzeSelectedBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Analyze selected</button>
+            <div id="selectionBar" class="hidden mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div class="flex flex-wrap items-center gap-3">
+                    <span id="selectedCount" class="text-sm text-slate-700">0 selected</span>
+                    <button id="selectAllPapersBtn" type="button" class="text-sm text-indigo-600 hover:text-indigo-700">Select all</button>
+                    <button id="openSelectedBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Open collection tab</button>
+                </div>
+                <p class="text-xs text-slate-500 mt-2">Select papers from any page, then open a collection tab for metadata, synthesis, and chat.</p>
             </div>
             <div id="papersGrid" class="grid grid-cols-1 gap-4"></div>
             <div id="papersPagination"></div>
@@ -404,7 +350,6 @@ function renderSearchResults() {
     const searchLogList = document.getElementById('searchLogList');
     const followUpSection = document.getElementById('followUpQueriesSection');
     const followUpList = document.getElementById('followUpQueriesList');
-    const synthesisText = document.getElementById('synthesisText');
     const papersCount = document.getElementById('papersCount');
 
     summaryLine.textContent = `${data.total_papers || 0} unique papers · ${elements.searchInput.value.trim()}`;
@@ -420,11 +365,7 @@ function renderSearchResults() {
 
     const selectionBar = document.getElementById('selectionBar');
     const selectedCount = document.getElementById('selectedCount');
-    if (selectionBar && selectedCount) {
-        const hasPapers = state.currentSearchResults.length > 0 && !state.streaming;
-        selectionBar.classList.toggle('hidden', !hasPapers);
-        selectedCount.textContent = `${state.selectedPaperKeys.size} selected`;
-    }
+    updateSelectionUI(selectionBar, selectedCount);
 
     if (data.statusMessage) {
         status.className = 'mb-4 flex items-center gap-2 text-sm text-indigo-700';
@@ -454,8 +395,6 @@ function renderSearchResults() {
     followUpList.innerHTML = followUpQueries.map(q => `
         <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs">${escapeHtml(q)}</span>
     `).join('');
-
-    synthesisText.textContent = state.visibleSynthesis || '';
 
     renderPapersGrid();
 }
@@ -512,6 +451,26 @@ function renderPapersGrid() {
     paginationContainer.innerHTML = renderPaginationControls();
 }
 
+function updateSelectionUI(selectionBar = document.getElementById('selectionBar'), selectedCount = document.getElementById('selectedCount')) {
+    const hasPapers = state.currentSearchResults.length > 0 && !state.streaming;
+    const selectedSize = state.selectedPaperKeys.size;
+    const hasSelection = selectedSize > 0;
+
+    if (selectionBar) {
+        selectionBar.classList.toggle('hidden', !hasPapers);
+    }
+    if (selectedCount) {
+        selectedCount.textContent = `${selectedSize} selected`;
+    }
+    if (elements.dockSelectedCount) {
+        elements.dockSelectedCount.textContent = String(selectedSize);
+    }
+    if (elements.selectionDock) {
+        elements.selectionDock.classList.toggle('hidden', !hasSelection);
+    }
+    document.body.classList.toggle('has-selection-dock', hasSelection);
+}
+
 function onPaperSelectChange(event) {
     const key = event.target.dataset.paperKey;
     if (event.target.checked) {
@@ -519,14 +478,39 @@ function onPaperSelectChange(event) {
     } else {
         state.selectedPaperKeys.delete(key);
     }
-    const selectedCount = document.getElementById('selectedCount');
-    if (selectedCount) {
-        selectedCount.textContent = `${state.selectedPaperKeys.size} selected`;
-    }
+    updateSelectionUI();
+}
+
+function clearSelectedPapers() {
+    state.selectedPaperKeys = new Set();
+    document.querySelectorAll('.paper-select').forEach(cb => { cb.checked = false; });
+    updateSelectionUI();
+}
+
+function selectAllPapers() {
+    state.currentSearchResults.forEach(paper => state.selectedPaperKeys.add(getPaperKey(paper)));
+    document.querySelectorAll('.paper-select').forEach(cb => { cb.checked = true; });
+    updateSelectionUI();
 }
 
 function getSelectedPapers() {
     return state.currentSearchResults.filter(paper => state.selectedPaperKeys.has(getPaperKey(paper)));
+}
+
+function goToPapersPage(page) {
+    const totalPages = getTotalPaperPages();
+    const nextPage = Math.min(Math.max(1, page), totalPages);
+    if (nextPage === state.papersPage) return;
+    state.papersPage = nextPage;
+    renderPapersGrid();
+    const papersCount = document.getElementById('papersCount');
+    if (papersCount && totalPages > 1) {
+        const total = state.currentSearchResults.length;
+        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
+        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, total);
+        papersCount.textContent = `${total} papers found · showing ${start}–${end}`;
+    }
+    document.getElementById('papersGrid')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 async function consumeSimpleStream(response, onChunk) {
@@ -552,54 +536,171 @@ async function consumeSimpleStream(response, onChunk) {
     }
 }
 
-function renderCollectionPanel() {
-    const panel = document.getElementById('collectionPanel');
-    if (!panel) return;
-    panel.classList.remove('hidden');
+function renderCollectionTabPanel(tab) {
+    const metadataRows = tab.metadata.map(record => `
+        <tr class="border-t border-slate-100">
+            <td class="py-2 pr-4 text-sm text-slate-900">${escapeHtml(record.title)}</td>
+            <td class="py-2 pr-4 text-sm text-slate-600">${escapeHtml((record.authors || []).join(', '))}</td>
+            <td class="py-2 pr-4 text-sm text-slate-600">${escapeHtml(record.year || '')}</td>
+            <td class="py-2 text-sm text-slate-600">${record.citation_count ?? ''}</td>
+        </tr>
+    `).join('');
 
-    const metadataList = document.getElementById('collectionMetadata');
-    const synthesisEl = document.getElementById('collectionSynthesis');
-    const chatLog = document.getElementById('chatLog');
+    const chatMessages = tab.chatHistory.map(msg => `
+        <div class="mb-3 ${msg.role === 'user' ? 'text-right' : 'text-left'}">
+            <span class="inline-block px-3 py-2 rounded-xl text-sm ${msg.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">
+                ${escapeHtml(msg.content)}
+            </span>
+        </div>
+    `).join('');
 
-    if (metadataList) {
-        metadataList.innerHTML = state.collectionMetadata.map(record => `
-            <tr class="border-t border-slate-100">
-                <td class="py-2 pr-4 text-sm text-slate-900">${escapeHtml(record.title)}</td>
-                <td class="py-2 pr-4 text-sm text-slate-600">${escapeHtml((record.authors || []).join(', '))}</td>
-                <td class="py-2 pr-4 text-sm text-slate-600">${escapeHtml(record.year || '')}</td>
-                <td class="py-2 text-sm text-slate-600">${record.citation_count ?? ''}</td>
-            </tr>
-        `).join('');
-    }
-
-    if (synthesisEl) {
-        synthesisEl.textContent = state.collectionSynthesis || '';
-    }
-
-    if (chatLog) {
-        chatLog.innerHTML = state.chatHistory.map(msg => `
-            <div class="mb-3 ${msg.role === 'user' ? 'text-right' : 'text-left'}">
-                <span class="inline-block px-3 py-2 rounded-xl text-sm ${msg.role === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'}">
-                    ${escapeHtml(msg.content)}
-                </span>
+    return `
+        <div class="space-y-4">
+            <div class="bg-white rounded-xl border border-slate-200 p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h3 class="text-lg font-semibold text-slate-900">Extracted metadata</h3>
+                    ${tab.metadataLoading ? '<span class="text-sm text-indigo-600">Extracting…</span>' : ''}
+                </div>
+                ${tab.metadataError ? `<p class="text-sm text-red-600 mb-3">${escapeHtml(tab.metadataError)}</p>` : ''}
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-left">
+                        <thead>
+                            <tr class="text-xs uppercase text-slate-500">
+                                <th class="pb-2 pr-4">Title</th>
+                                <th class="pb-2 pr-4">Authors</th>
+                                <th class="pb-2 pr-4">Year</th>
+                                <th class="pb-2">Citations</th>
+                            </tr>
+                        </thead>
+                        <tbody>${metadataRows || '<tr><td colspan="4" class="py-4 text-sm text-slate-500">No metadata yet.</td></tr>'}</tbody>
+                    </table>
+                </div>
             </div>
-        `).join('');
-        chatLog.scrollTop = chatLog.scrollHeight;
+
+            <div class="bg-white rounded-xl border border-slate-200 p-6">
+                <h3 class="text-lg font-semibold text-slate-900 mb-2">Synthesis</h3>
+                <p class="text-sm text-slate-500 mb-4">Request a summary of the selected papers when you are ready.</p>
+                <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                    <input
+                        type="text"
+                        data-tab-id="${tab.tabId}"
+                        class="collection-synthesis-focus flex-1 px-4 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+                        placeholder="Optional focus, e.g. methods, limitations, comparisons"
+                        value="${escapeHtml(tab.synthesisFocus)}"
+                    >
+                    <button
+                        type="button"
+                        data-tab-id="${tab.tabId}"
+                        class="collection-synthesize-btn px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-50"
+                        ${tab.synthesisLoading ? 'disabled' : ''}
+                    >${tab.synthesisLoading ? 'Generating…' : tab.synthesis ? 'Regenerate synthesis' : 'Generate synthesis'}</button>
+                </div>
+                <div class="text-slate-700 whitespace-pre-wrap text-sm leading-relaxed min-h-[4rem]">${escapeHtml(tab.synthesis) || (tab.synthesisLoading ? 'Generating synthesis…' : 'No synthesis yet.')}</div>
+            </div>
+
+            <div class="bg-white rounded-xl border border-slate-200 p-6">
+                <h3 class="text-lg font-semibold text-slate-900 mb-4">Chat about these papers</h3>
+                <div class="max-h-80 overflow-y-auto mb-4 p-3 rounded-xl bg-slate-50 border border-slate-100">${chatMessages || '<p class="text-sm text-slate-500">Ask questions about methods, themes, or gaps in the selected papers.</p>'}</div>
+                <div class="flex gap-2">
+                    <input
+                        type="text"
+                        data-tab-id="${tab.tabId}"
+                        class="collection-chat-input flex-1 px-4 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        placeholder="Ask about methods, themes, gaps…"
+                    >
+                    <button
+                        type="button"
+                        data-tab-id="${tab.tabId}"
+                        class="collection-chat-send px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+                    >Send</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderCollectionWorkspace() {
+    if (!elements.collectionWorkspace) return;
+
+    if (!state.collectionTabs.length) {
+        elements.collectionWorkspace.classList.add('hidden');
+        elements.collectionTabsBar.innerHTML = '';
+        elements.collectionTabContent.innerHTML = '';
+        return;
+    }
+
+    elements.collectionWorkspace.classList.remove('hidden');
+
+    elements.collectionTabsBar.innerHTML = state.collectionTabs.map(tab => {
+        const isActive = tab.tabId === state.activeCollectionTabId;
+        return `
+            <div class="flex items-stretch">
+                <button
+                    type="button"
+                    data-tab-id="${tab.tabId}"
+                    class="collection-tab px-4 py-2 rounded-t-lg border border-b-0 text-sm font-medium ${isActive ? 'active border-indigo-300' : 'border-transparent bg-slate-100 text-slate-700 hover:bg-slate-200'}"
+                >${escapeHtml(tab.label)}</button>
+                <button
+                    type="button"
+                    data-close-tab-id="${tab.tabId}"
+                    class="px-2 py-2 rounded-t-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    aria-label="Close tab"
+                >×</button>
+            </div>
+        `;
+    }).join('');
+
+    const activeTab = getCollectionTab(state.activeCollectionTabId);
+    elements.collectionTabContent.innerHTML = activeTab ? renderCollectionTabPanel(activeTab) : '';
+}
+
+function switchCollectionTab(tabId) {
+    if (!getCollectionTab(tabId)) return;
+    state.activeCollectionTabId = tabId;
+    renderCollectionWorkspace();
+}
+
+function closeCollectionTab(tabId) {
+    const index = state.collectionTabs.findIndex(tab => tab.tabId === tabId);
+    if (index === -1) return;
+
+    state.collectionTabs.splice(index, 1);
+    if (state.activeCollectionTabId === tabId) {
+        const nextTab = state.collectionTabs[index] || state.collectionTabs[index - 1];
+        state.activeCollectionTabId = nextTab?.tabId || null;
+    }
+    renderCollectionWorkspace();
+}
+
+async function loadCollectionMetadata(tab) {
+    tab.metadataLoading = true;
+    tab.metadataError = '';
+    renderCollectionWorkspace();
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${tab.collectionId}/metadata`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        tab.metadata = data.records || [];
+    } catch (err) {
+        tab.metadataError = err.message || 'Failed to extract metadata.';
+    } finally {
+        tab.metadataLoading = false;
+        renderCollectionWorkspace();
     }
 }
 
-async function analyzeSelectedPapers() {
+async function openSelectedPapersTab() {
     const papers = getSelectedPapers();
     if (!papers.length) {
         alert('Select at least one paper.');
         return;
     }
 
-    const btn = document.getElementById('analyzeSelectedBtn');
-    setLoading(btn, true, 'Analyzing…');
-    state.collectionLoading = true;
-    state.collectionSynthesis = '';
-    state.chatHistory = [];
+    const openBtn = document.getElementById('openSelectedBtn');
+    const dockOpenBtn = document.getElementById('dockOpenSelectedBtn');
+    setLoading(openBtn, true, 'Opening…');
+    setLoading(dockOpenBtn, true, 'Opening…');
 
     try {
         const createRes = await fetch(`${API_BASE_URL}/api/v1/collections`, {
@@ -609,101 +710,120 @@ async function analyzeSelectedPapers() {
         });
         if (!createRes.ok) throw new Error(`HTTP ${createRes.status}`);
         const created = await createRes.json();
-        state.collectionId = created.collection_id;
 
-        const metaRes = await fetch(`${API_BASE_URL}/api/v1/collections/${state.collectionId}/metadata`);
-        if (!metaRes.ok) throw new Error(`HTTP ${metaRes.status}`);
-        const meta = await metaRes.json();
-        state.collectionMetadata = meta.records || [];
-        renderCollectionPanel();
+        const tabId = `tab-${state.nextCollectionTabNum}`;
+        state.nextCollectionTabNum += 1;
 
-        const synthRes = await fetch(`${API_BASE_URL}/api/v1/collections/${state.collectionId}/synthesize/stream`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ focus: '', stream: true }),
-        });
-        if (!synthRes.ok) throw new Error(`HTTP ${synthRes.status}`);
+        const tab = {
+            tabId,
+            collectionId: created.collection_id,
+            label: `${papers.length} paper${papers.length === 1 ? '' : 's'}`,
+            papers,
+            metadata: [],
+            metadataLoading: true,
+            metadataError: '',
+            synthesis: '',
+            synthesisFocus: '',
+            synthesisLoading: false,
+            chatHistory: [],
+        };
 
-        const synthesisEl = document.getElementById('collectionSynthesis');
-        await consumeSimpleStream(synthRes, chunk => {
-            state.collectionSynthesis += chunk;
-            if (synthesisEl) synthesisEl.textContent = state.collectionSynthesis;
-        });
+        state.collectionTabs.push(tab);
+        state.activeCollectionTabId = tabId;
+        clearSelectedPapers();
+
+        renderCollectionWorkspace();
+        elements.collectionWorkspace?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        await loadCollectionMetadata(tab);
     } catch (err) {
-        alert(err.message || 'Failed to analyze selected papers.');
+        alert(err.message || 'Failed to open selected papers.');
     } finally {
-        state.collectionLoading = false;
-        setLoading(btn, false);
+        setLoading(document.getElementById('openSelectedBtn'), false);
+        setLoading(document.getElementById('dockOpenSelectedBtn'), false);
     }
 }
 
-async function sendCollectionChat() {
-    const input = document.getElementById('chatInput');
+async function requestCollectionSynthesis(tabId) {
+    const tab = getCollectionTab(tabId);
+    if (!tab || tab.synthesisLoading) return;
+
+    const focusInput = elements.collectionTabContent.querySelector(`.collection-synthesis-focus[data-tab-id="${tabId}"]`);
+    tab.synthesisFocus = focusInput?.value.trim() || '';
+    tab.synthesis = '';
+    tab.synthesisLoading = true;
+    renderCollectionWorkspace();
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${tab.collectionId}/synthesize/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ focus: tab.synthesisFocus, stream: true }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        await consumeSimpleStream(response, chunk => {
+            tab.synthesis += chunk;
+            renderCollectionWorkspace();
+        });
+    } catch (err) {
+        tab.synthesis = err.message || 'Synthesis failed.';
+    } finally {
+        tab.synthesisLoading = false;
+        renderCollectionWorkspace();
+    }
+}
+
+async function sendCollectionChat(tabId) {
+    const tab = getCollectionTab(tabId);
+    if (!tab) return;
+
+    const input = elements.collectionTabContent.querySelector(`.collection-chat-input[data-tab-id="${tabId}"]`);
     const message = input?.value.trim();
-    if (!message || !state.collectionId) return;
+    if (!message) return;
 
-    state.chatHistory.push({ role: 'user', content: message });
+    tab.chatHistory.push({ role: 'user', content: message });
     input.value = '';
-    renderCollectionPanel();
+    renderCollectionWorkspace();
 
-    const sendBtn = document.getElementById('chatSendBtn');
+    const sendBtn = elements.collectionTabContent.querySelector(`.collection-chat-send[data-tab-id="${tabId}"]`);
     setLoading(sendBtn, true, '…');
 
     try {
-        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${state.collectionId}/chat/stream`, {
+        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${tab.collectionId}/chat/stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 message,
-                history: state.chatHistory.slice(0, -1),
+                history: tab.chatHistory.slice(0, -1),
                 stream: true,
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         let reply = '';
-        state.chatHistory.push({ role: 'assistant', content: '' });
-        const assistantIndex = state.chatHistory.length - 1;
+        tab.chatHistory.push({ role: 'assistant', content: '' });
+        const assistantIndex = tab.chatHistory.length - 1;
 
         await consumeSimpleStream(response, chunk => {
             reply += chunk;
-            state.chatHistory[assistantIndex].content = reply;
-            renderCollectionPanel();
+            tab.chatHistory[assistantIndex].content = reply;
+            renderCollectionWorkspace();
         });
     } catch (err) {
-        state.chatHistory.push({ role: 'assistant', content: err.message || 'Chat failed.' });
-        renderCollectionPanel();
+        tab.chatHistory.push({ role: 'assistant', content: err.message || 'Chat failed.' });
+        renderCollectionWorkspace();
     } finally {
         setLoading(sendBtn, false);
     }
 }
 
-function goToPapersPage(page) {
-    const totalPages = getTotalPaperPages();
-    const nextPage = Math.min(Math.max(1, page), totalPages);
-    if (nextPage === state.papersPage) return;
-    state.papersPage = nextPage;
-    renderPapersGrid();
-    const papersCount = document.getElementById('papersCount');
-    if (papersCount && totalPages > 1) {
-        const total = state.currentSearchResults.length;
-        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
-        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, total);
-        papersCount.textContent = `${total} papers found · showing ${start}–${end}`;
-    }
-    document.getElementById('papersGrid')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
 function bindSelectionControls() {
-    elements.searchResultsContainer.addEventListener('click', (event) => {
+    elements.papersListContainer.addEventListener('click', (event) => {
         if (event.target.id === 'selectAllPapersBtn') {
-            state.currentSearchResults.forEach(paper => state.selectedPaperKeys.add(getPaperKey(paper)));
-            document.querySelectorAll('.paper-select').forEach(cb => { cb.checked = true; });
-            const selectedCount = document.getElementById('selectedCount');
-            if (selectedCount) selectedCount.textContent = `${state.selectedPaperKeys.size} selected`;
+            selectAllPapers();
         }
-        if (event.target.id === 'analyzeSelectedBtn') {
-            analyzeSelectedPapers();
+        if (event.target.id === 'openSelectedBtn') {
+            openSelectedPapersTab();
         }
         if (event.target.id === 'prevPageBtn') {
             goToPapersPage(state.papersPage - 1);
@@ -715,9 +835,50 @@ function bindSelectionControls() {
             goToPapersPage(parseInt(event.target.dataset.page, 10));
         }
     });
-    document.getElementById('chatSendBtn')?.addEventListener('click', sendCollectionChat);
-    document.getElementById('chatInput')?.addEventListener('keydown', e => {
-        if (e.key === 'Enter') sendCollectionChat();
+
+    elements.selectionDock?.addEventListener('click', (event) => {
+        if (event.target.id === 'dockSelectAllBtn') {
+            selectAllPapers();
+        }
+        if (event.target.id === 'dockClearBtn') {
+            clearSelectedPapers();
+        }
+        if (event.target.id === 'dockOpenSelectedBtn') {
+            openSelectedPapersTab();
+        }
+    });
+
+    elements.collectionWorkspace?.addEventListener('click', (event) => {
+        const tabButton = event.target.closest('.collection-tab');
+        if (tabButton?.dataset.tabId) {
+            switchCollectionTab(tabButton.dataset.tabId);
+            return;
+        }
+
+        const closeButton = event.target.closest('[data-close-tab-id]');
+        if (closeButton?.dataset.closeTabId) {
+            closeCollectionTab(closeButton.dataset.closeTabId);
+            return;
+        }
+
+        const synthesizeButton = event.target.closest('.collection-synthesize-btn');
+        if (synthesizeButton?.dataset.tabId) {
+            requestCollectionSynthesis(synthesizeButton.dataset.tabId);
+            return;
+        }
+
+        const chatSendButton = event.target.closest('.collection-chat-send');
+        if (chatSendButton?.dataset.tabId) {
+            sendCollectionChat(chatSendButton.dataset.tabId);
+        }
+    });
+
+    elements.collectionWorkspace?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        const input = event.target.closest('.collection-chat-input');
+        if (input?.dataset.tabId) {
+            sendCollectionChat(input.dataset.tabId);
+        }
     });
 }
 
@@ -772,9 +933,9 @@ elements.tryQueries.forEach(btn => {
 });
 
 showEmpty(
-    elements.searchResultsContainer,
+    elements.searchProgressContainer,
     'Ask a research question',
-    'The agent will plan search queries, search paper sources, and synthesize results.'
+    'The agent will plan search queries and find relevant papers. Select papers to open a collection tab.'
 );
 
 loadSources();

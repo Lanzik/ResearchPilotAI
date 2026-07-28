@@ -33,7 +33,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
                     <div>
                         <h2 class="text-lg font-semibold text-slate-900">Ask a research question</h2>
-                        <p class="text-sm text-slate-500">Your local Ollama agent plans queries, searches arXiv / OpenAlex / Semantic Scholar, and synthesizes findings.</p>
+                        <p class="text-sm text-slate-500">Search arXiv, OpenAlex, and Semantic Scholar — then select papers to analyze in a new tab.</p>
                     </div>
                     <div id="llmStatusBadge" class="text-xs px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 whitespace-nowrap">
                         Checking LLM…
@@ -93,40 +93,34 @@
                 <div id="sourceCheckboxes" class="flex flex-wrap gap-3"></div>
             </div>
 
-            <div id="searchResultsContainer"></div>
-
-            <div id="collectionPanel" class="hidden mt-8 space-y-4">
-                <div class="bg-white rounded-xl border border-slate-200 p-6">
-                    <h3 class="text-lg font-semibold text-slate-900 mb-4">Selected papers — metadata</h3>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full text-left">
-                            <thead>
-                                <tr class="text-xs uppercase text-slate-500">
-                                    <th class="pb-2 pr-4">Title</th>
-                                    <th class="pb-2 pr-4">Authors</th>
-                                    <th class="pb-2 pr-4">Year</th>
-                                    <th class="pb-2">Citations</th>
-                                </tr>
-                            </thead>
-                            <tbody id="collectionMetadata"></tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-xl border border-slate-200 p-6">
-                    <h3 class="text-lg font-semibold text-slate-900 mb-2">Synthesis (selected papers)</h3>
-                    <div id="collectionSynthesis" class="text-slate-700 whitespace-pre-wrap text-sm leading-relaxed"></div>
-                </div>
-
-                <div class="bg-white rounded-xl border border-slate-200 p-6">
-                    <h3 class="text-lg font-semibold text-slate-900 mb-4">Chat about these papers</h3>
-                    <div id="chatLog" class="max-h-80 overflow-y-auto mb-4 p-3 rounded-xl bg-slate-50 border border-slate-100"></div>
-                    <div class="flex gap-2">
-                        <input type="text" id="chatInput" placeholder="Ask about methods, themes, gaps…" class="flex-1 px-4 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <button id="chatSendBtn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium">Send</button>
+            <div id="selectionDock" class="fixed bottom-0 inset-x-0 z-40 hidden">
+                <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-white shadow-lg p-4">
+                        <div>
+                            <p class="text-sm font-medium text-slate-900"><span id="dockSelectedCount">0</span> papers selected</p>
+                            <p class="text-xs text-slate-500">Open a collection tab to extract metadata, synthesize, and chat.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="dockSelectAllBtn" type="button" class="text-sm text-indigo-600 hover:text-indigo-700 px-3 py-2">Select all</button>
+                            <button id="dockClearBtn" type="button" class="text-sm text-slate-600 hover:text-slate-800 px-3 py-2">Clear</button>
+                            <button id="dockOpenSelectedBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Open collection tab</button>
+                        </div>
                     </div>
                 </div>
             </div>
+
+            <div id="searchProgressContainer"></div>
+
+            <div id="collectionWorkspace" class="hidden mb-4">
+                <div class="mb-4">
+                    <h2 class="text-lg font-semibold text-slate-900">Paper collections</h2>
+                    <p class="text-sm text-slate-500">Each tab holds a selected set of papers — extract metadata, request synthesis, and chat with the LLM.</p>
+                </div>
+                <div id="collectionTabsBar" class="flex flex-wrap items-end gap-1 border-b border-slate-200 mb-4"></div>
+                <div id="collectionTabContent"></div>
+            </div>
+
+            <div id="papersListContainer"></div>
         </main>
     </div>
 

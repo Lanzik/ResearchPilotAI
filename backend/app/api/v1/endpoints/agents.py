@@ -52,6 +52,7 @@ def run_iterative_research(
             "max_results_per_query": request.max_results_per_query,
             "initial_queries": request.initial_queries,
             "deep_search": request.deep_search,
+            "skip_synthesis": request.skip_synthesis,
         },
     )
     result = agent.run(context)
@@ -92,6 +93,7 @@ def run_iterative_research_stream(
             "max_results_per_query": request.max_results_per_query,
             "initial_queries": request.initial_queries,
             "deep_search": request.deep_search,
+            "skip_synthesis": request.skip_synthesis,
         },
     )
     return StreamingResponse(

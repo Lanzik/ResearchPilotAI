@@ -64,6 +64,7 @@ class IterativeResearchAgent(BaseAgent):
         )
         initial_queries = max(1, int(context.get("initial_queries", self.initial_queries)))
         deep_search = bool(context.get("deep_search", False))
+        skip_synthesis = bool(context.get("skip_synthesis", True))
 
         all_papers: list[Paper] = []
         search_log: list[dict[str, Any]] = []
@@ -143,17 +144,24 @@ class IterativeResearchAgent(BaseAgent):
         unique_papers = self._deduplicate(all_papers)
         context.add("papers", unique_papers)
 
-        yield {
-            "type": "status",
-            "message": f"Synthesizing {len(unique_papers)} papers…",
-        }
+        synthesis = ""
+        if skip_synthesis:
+            yield {
+                "type": "status",
+                "message": f"Found {len(unique_papers)} papers. Select papers to analyze.",
+            }
+        else:
+            yield {
+                "type": "status",
+                "message": f"Synthesizing {len(unique_papers)} papers…",
+            }
 
-        synthesis_parts: list[str] = []
-        for chunk in self._synthesize_stream(query, unique_papers, search_log):
-            synthesis_parts.append(chunk)
-            yield {"type": "synthesis_chunk", "chunk": chunk}
+            synthesis_parts: list[str] = []
+            for chunk in self._synthesize_stream(query, unique_papers, search_log):
+                synthesis_parts.append(chunk)
+                yield {"type": "synthesis_chunk", "chunk": chunk}
 
-        synthesis = "".join(synthesis_parts)
+            synthesis = "".join(synthesis_parts)
         output = {
             "query": query,
             "planned_queries": [q for q in used_queries if q in planned],

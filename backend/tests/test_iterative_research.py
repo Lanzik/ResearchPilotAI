@@ -121,7 +121,9 @@ def test_iterative_agent_run_stream_emits_events():
         max_results_per_query=5,
         initial_queries=3,
     )
-    events = list(agent.run_stream(AgentContext(query="machine learning")))
+    events = list(agent.run_stream(
+        AgentContext(query="machine learning", data={"skip_synthesis": False})
+    ))
 
     types = [e["type"] for e in events]
     assert "planned_queries" in types
@@ -174,7 +176,7 @@ def test_iterative_agent_deep_search_uses_abstracts_for_follow_ups():
     agent.run(
         AgentContext(
             query="machine learning",
-            data={"deep_search": True},
+            data={"deep_search": True, "skip_synthesis": False},
         )
     )
 
@@ -197,7 +199,7 @@ def test_iterative_agent_handles_no_papers():
         max_rounds=2,
         follow_up_queries=2,
     )
-    context = AgentContext(query="machine learning")
+    context = AgentContext(query="machine learning", data={"skip_synthesis": False})
     result = agent.run(context)
 
     assert result.output["total_papers"] == 0

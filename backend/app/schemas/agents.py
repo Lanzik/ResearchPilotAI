@@ -25,6 +25,10 @@ class IterativeResearchRequest(BaseModel):
         False,
         description="Use abstracts during follow-up query refinement for deeper but slower search",
     )
+    skip_synthesis: bool = Field(
+        True,
+        description="Skip post-search synthesis; use selected-paper collections for analysis instead",
+    )
 
 
 class IterativeResearchResponse(BaseModel):
