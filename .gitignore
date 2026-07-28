@@ -5,4 +5,7 @@ __pycache__/
 
 .venv/
 backend/src/test.py
+*.db
+researchpilot.db
+chroma_data/
 
