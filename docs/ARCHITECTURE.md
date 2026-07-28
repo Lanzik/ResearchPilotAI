@@ -1,82 +1,157 @@
 # Architecture
 
-## System diagram
+## System diagram (Phase 2)
 
 ```text
-┌─────────────────────────────────────────────────────────────┐
-│  Frontend (static HTML + app.js)                            │
-│  - Search form, streaming results, typewriter synthesis     │
-└───────────────────────────┬─────────────────────────────────┘
-                            │ HTTP / SSE
-┌───────────────────────────▼─────────────────────────────────┐
-│  FastAPI (`app/main.py`)                                    │
-│  `/api/v1/agents/*`  `/api/v1/discovery/*`                  │
-└───────────────────────────┬─────────────────────────────────┘
-                            │
-        ┌───────────────────┴───────────────────┐
-        ▼                                       ▼
-┌───────────────────┐                 ┌───────────────────┐
-│ IterativeResearch │                 │ PaperDiscovery    │
-│ Agent + LLM       │                 │ Service           │
-│ (Ollama/OpenAI)   │                 │ (parallel search) │
-└───────────────────┘                 └─────────┬─────────┘
-                                              │
-                    ┌─────────────────────────┼─────────────────────────┐
-                    ▼                         ▼                         ▼
-              ArxivSource            SemanticScholarSource        OpenAlexSource
+┌──────────────────────────────────────────────────────────────────┐
+│  Frontend (static HTML + app.js)                                 │
+│  Search form → streaming results → paginated papers → selection  │
+│  → collection tabs (metadata / synthesis / chat)                 │
+└────────────────────────────┬─────────────────────────────────────┘
+                             │ HTTP / SSE
+┌────────────────────────────▼─────────────────────────────────────┐
+│  FastAPI (`app/main.py`)                                         │
+│  `/api/v1/agents/*`  `/api/v1/collections/*`                     │
+│  `/api/v1/orchestrator/*`  `/api/v1/discovery/*`                │
+└────────────────────────────┬─────────────────────────────────────┘
+                             │
+     ┌───────────────────────┼───────────────────────┐
+     ▼                       ▼                       ▼
+┌─────────────┐    ┌─────────────────┐    ┌──────────────────────┐
+│ Iterative   │    │ PaperChatAgent  │    │ ResearchCrew         │
+│ Research    │    │ (synthesis +    │    │ Orchestrator         │
+│ Agent       │    │  RAG chat)      │    │ (CrewAI)             │
+└──────┬──────┘    └────────┬────────┘    └──────────┬───────────┘
+       │                    │                        │
+       ▼                    ▼                        ▼
+┌─────────────┐    ┌─────────────────┐    ┌──────────────────────┐
+│ Paper       │    │ PaperRAGService │    │ Orchestrator tools   │
+│ Discovery   │    │ MetadataExtract │    │ (wrap agents above)  │
+│ Service     │    │ CollectionStore │    └──────────────────────┘
+└──────┬──────┘    └─────────────────┘
+       │
+       ├──────────── arXiv ────────────┐
+       ├──────── Semantic Scholar ─────┤
+       └──────── OpenAlex ─────────────┘
 ```
 
 ## Repository layout
 
 ```text
-ResearchPilot-agentic-search/     # worktree: feature/agentic-search
+ResearchPilot-paper-rag/          # worktree: feature/paper-rag
 ├── backend/
 │   ├── app/
-│   │   ├── agents/           # Agents + LLM factory
-│   │   ├── api/v1/           # FastAPI routes
-│   │   ├── models/           # Paper datamodel
-│   │   ├── schemas/          # Pydantic API schemas
+│   │   ├── agents/               # IterativeResearchAgent, PaperChatAgent, LLM
+│   │   ├── orchestrator/         # CrewAI orchestrator + tools
+│   │   ├── api/v1/endpoints/     # agents, collections, orchestrator, discovery
+│   │   ├── models/               # Paper, PaperCollection
+│   │   ├── schemas/              # Pydantic request/response models
 │   │   └── services/
 │   │       ├── paper_discovery.py
-│   │       ├── discovery_factory.py
-│   │       └── sources/      # arXiv, S2, OpenAlex
+│   │       ├── collection_store.py
+│   │       ├── metadata_extractor.py
+│   │       ├── paper_rag.py
+│   │       └── sources/          # arXiv, S2, OpenAlex
 │   └── tests/
 ├── frontend/
 │   ├── index.html
-│   └── js/app.js
+│   ├── js/app.js
+│   └── css/styles.css
 └── docs/
 ```
 
 ## Git worktrees
 
-This project uses multiple worktrees from one git repo:
-
 | Path | Branch | Focus |
 |------|--------|--------|
 | `ResearchPilotAI` | `main` | Main repo root |
-| `ResearchPilot-agentic-search` | `feature/agentic-search` | Agentic search (this phase) |
+| `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1: search + synthesis |
+| `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2: collections + RAG + orchestrator |
 | `ResearchPilot-paper-discovery` | `feature/paper-discovery` | Broader discovery prototype |
-| `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2: selected papers + RAG chat |
 
-Create the RAG worktree (from main repo):
+Create the RAG worktree:
 
 ```bash
 cd /path/to/ResearchPilotAI
 git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
 ```
 
-## Design principles (current phase)
+## Data flow — search
+
+```text
+User query
+    → POST /agents/research/iterative/stream
+    → IterativeResearchAgent.run_stream()
+        → LLM: plan queries
+        → PaperDiscoveryService: parallel source search
+        → LLM: follow-up queries (optional)
+        → more searches
+        → skip synthesis (default)
+    → SSE events → frontend renders papers
+```
+
+## Data flow — collection analysis
+
+```text
+User selects papers → Open collection tab
+    → POST /collections (create)
+    → GET /collections/{id}/metadata
+    → User clicks Generate synthesis
+        → POST /collections/{id}/synthesize/stream
+        → PaperChatAgent.synthesize_stream()
+    → User sends chat message
+        → POST /collections/{id}/chat/stream
+        → PaperChatAgent.chat_stream()
+        → PaperRAGService builds context from abstracts
+```
+
+## Data flow — orchestrator
+
+```text
+POST /orchestrator/run { workflow, query, papers? }
+    → ResearchCrewOrchestrator.run()
+    → build_orchestrator_tools(state)
+    → CrewAI Crew.kickoff()
+        → Agents invoke tools:
+            search_academic_papers
+            extract_paper_metadata
+            synthesize_selected_papers
+            chat_about_selected_papers
+    → _ensure_*_state() fallback if tools not invoked
+    → JSON response with papers, metadata, synthesis, crew_output
+```
+
+## Design principles
 
 1. **Agents orchestrate; services fetch** — search APIs stay in `PaperDiscoveryService`.
-2. **Streaming first** — `run_stream()` is the source of truth; `run()` aggregates.
-3. **No PDF parsing yet** — metadata from discovery APIs only.
-4. **Local LLM default** — Ollama + small model for development.
+2. **Streaming first** — search, synthesis, and chat support SSE.
+3. **Select-then-analyze** — no automatic post-search synthesis in Phase 2.
+4. **CrewAI wraps, does not replace** — orchestrator tools call existing agents.
+5. **Local LLM default** — Ollama + small model for development.
+6. **No PDF parsing** — metadata from discovery APIs and abstracts only.
+7. **In-memory collections** — no database required for MVP.
 
 ## Phase boundaries
 
 | Phase | Branch | Capabilities |
 |-------|--------|--------------|
-| 1 (current) | `feature/agentic-search` | Multi-round agent search + synthesis |
-| 2 (next) | `feature/paper-rag` | Select papers, extract metadata, RAG chat |
+| 1 | `feature/agentic-search` | Multi-round search + global synthesis |
+| 2 | `feature/paper-rag` | Select papers, metadata, synthesis, chat, CrewAI orchestrator |
 
-See [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md).
+## Technology stack
+
+| Layer | Technology |
+|-------|------------|
+| API | FastAPI, Pydantic v2, uvicorn |
+| Agents | Custom `BaseAgent` + LangChain LLMs |
+| Orchestrator | CrewAI 1.x |
+| LLM | Ollama (default), OpenAI, FakeLLM (tests) |
+| Frontend | Static HTML, Tailwind CDN, vanilla JS |
+| Tests | pytest |
+
+## Related docs
+
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — phase scope and status
+- [AGENTS.md](./AGENTS.md) — agent and orchestrator details
+- [API.md](./API.md) — endpoints
+- [DEVELOPER.md](./DEVELOPER.md) — contributor guide

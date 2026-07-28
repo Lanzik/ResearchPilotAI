@@ -1,6 +1,6 @@
-# User Guide — Agentic Search
+# User Guide — Paper RAG (Phase 2)
 
-ResearchPilot helps you explore academic literature with a local LLM agent. You ask a research question in natural language; the agent plans search queries, searches paper databases, refines with follow-up searches, and writes a synthesis.
+ResearchPilot helps you explore academic literature with a local LLM agent. Search for papers, select the ones you care about, then analyze them in collection tabs — metadata, synthesis, and chat.
 
 ## Quick start
 
@@ -16,21 +16,29 @@ ollama serve
 ```bash
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
 ```
 
 ### 3. Open the UI
 
 ```bash
 cd frontend
-python3 -m http.server 3000
+python3 -m http.server 3001
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3001](http://localhost:3001).
 
-API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+API docs: [http://localhost:8001/docs](http://localhost:8001/docs)
 
-## Using the UI
+## Workflow overview
+
+```text
+Search  →  Select papers  →  Open collection tab  →  Metadata / Synthesis / Chat
+```
+
+Phase 2 does **not** write a synthesis after search. You choose which papers to analyze.
+
+## Step 1 — Search
 
 ### Ask a question
 
@@ -46,79 +54,91 @@ Click **Run Agent** or press Enter.
 | Control | What it does |
 |---------|----------------|
 | **Results / query** | Max papers returned per individual search query |
-| **Rounds** | How many search cycles the agent may run (see below) |
-| **Follow-ups** | How many new queries the agent generates in each round after round 1 |
-| **Deep search** | Uses paper **abstracts** when planning follow-up queries (slower, often better refinement) |
-| **Sources** | Which databases to search: arXiv, Semantic Scholar, OpenAlex |
+| **Rounds** | How many search cycles the agent may run |
+| **Follow-ups** | New queries generated in each round after round 1 |
+| **Deep search** | Uses paper **abstracts** when planning follow-up queries (slower, often better) |
+| **Sources** | arXiv, Semantic Scholar, OpenAlex |
 
 ### What you see while streaming
 
-The UI streams progress in real time:
-
-1. Status messages (planning, follow-ups, synthesizing)
+1. Status messages (planning, follow-ups, found N papers)
 2. Planned queries (round 1)
-3. Search log (each query and how many papers it found)
+3. Search log (each query and paper count)
 4. Follow-up queries (rounds 2+)
 5. Paper cards as they are discovered
-6. Synthesis text with a typewriter-style reveal
+
+There is **no** automatic synthesis after search in Phase 2.
+
+## Step 2 — Select papers
+
+Results are paginated — **5 papers per page**.
+
+- Check papers on any page; selections persist when you change pages.
+- Use **Select all** to select every paper in the result set.
+- A **sticky bar at the bottom** appears when at least one paper is selected, showing the count and **Open collection tab**.
+
+## Step 3 — Open a collection tab
+
+Click **Open collection tab** (bottom bar or inline button above the paper list).
+
+A new tab opens in the **Paper collections** section (between search progress and the paper list):
+
+1. **Metadata** — extracted automatically (title, authors, year, citations)
+2. **Synthesis** — click **Generate synthesis** when you want a summary (optional focus field)
+3. **Chat** — ask questions about the selected papers
+
+You can open **multiple tabs** for different paper sets. Close a tab with the **×** button.
 
 ## Rounds and follow-ups
 
-These control **how deeply** the agent explores, not how long the final summary is.
+These control **how deeply** the agent searches, not synthesis length.
 
-### Round 1 — initial planning
+### Round 1
 
-The LLM turns your question into several short academic search queries (default: 3 in the API, fixed in the current UI). Each query is run against the selected sources.
+The LLM turns your question into several short academic search queries (default: 3). Each query runs against selected sources.
 
-### Round 2+ — adaptive refinement
+### Round 2+
 
 For each extra round:
 
-1. The agent looks at papers found **so far** (all previous rounds combined).
+1. The agent reviews papers found so far.
 2. It generates up to **Follow-ups** new search queries.
 3. It runs those queries and adds more papers.
-
-Example: `Rounds = 2`, `Follow-ups = 2`
-
-- Round 1: up to 3 planned queries
-- Round 2: up to 2 follow-up queries based on everything found in round 1
-
-Example: `Rounds = 3`, `Follow-ups = 2`
-
-- Round 1: planned queries
-- Round 2: 2 follow-ups from all papers so far
-- Round 3: 2 more follow-ups from all papers from rounds 1 and 2
 
 ### Deep search
 
 | Deep search | Follow-up planning uses |
 |-------------|-------------------------|
 | Off | Paper **titles** only (fast) |
-| On | **Titles + abstracts** (slower, more context-aware follow-ups) |
+| On | **Titles + abstracts** (slower, more context-aware) |
 
-Deep search does **not** change the final synthesis step. Synthesis always uses title, authors, and abstract for selected papers (see [AGENTS.md](./AGENTS.md)).
+Deep search affects follow-up query planning only. It does not change collection synthesis or chat.
 
-## Final synthesis (the 3-paragraph report)
+## Collection synthesis
 
-After all searches finish:
+Unlike Phase 1, synthesis is **on demand**:
 
-1. Papers are **deduplicated** by title across all rounds.
-2. The LLM writes a **synthesis** — a short structured summary.
-3. The prompt asks for three parts: main themes, key methods/findings, gaps/future directions.
+1. Open a collection tab.
+2. Optionally enter a focus (e.g. *methods*, *limitations*, *comparisons*).
+3. Click **Generate synthesis**.
 
-**Which papers are used for synthesis?**
+The LLM writes a concise multi-paragraph summary covering themes, methods/findings, and gaps — using **only** the selected papers.
 
-- All unique papers from the full run
-- Only the **first 10** unique papers are sent to the LLM (title, authors, full abstract)
-- Full PDFs are **not** read
+## Collection chat (RAG)
 
-If you found 30 papers, the synthesis may not reflect all of them — only the first 10 in the deduplicated list.
+In the chat panel, ask questions such as:
+
+- *What methods do these papers share?*
+- *Which paper has the strongest empirical results?*
+- *What gaps remain in this literature?*
+
+Answers are grounded in the selected paper abstracts. The agent cites paper titles when possible and says when information is not in the papers.
 
 ## Configuration (environment)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OLLAMA_MODEL` | `gemma3:4b` | Ollama model for the agent |
+| `OLLAMA_MODEL` | `gemma3:4b` | Ollama model for agents |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `OPENAI_API_KEY` | — | Used if Ollama is disabled |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model when using API key |
@@ -129,19 +149,43 @@ Set `OLLAMA_MODEL=""` to disable Ollama and use OpenAI (or FakeLLM in tests).
 
 See [API.md](./API.md) for full endpoint documentation.
 
-Streaming example:
+**Search (streaming, no synthesis):**
 
 ```bash
-curl -N -X POST http://localhost:8000/api/v1/agents/research/iterative/stream \
+curl -N -X POST http://localhost:8001/api/v1/agents/research/iterative/stream \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "retrieval augmented generation hallucination",
+    "query": "retrieval augmented generation",
+    "skip_synthesis": true,
     "max_rounds": 2,
-    "follow_up_queries": 2,
-    "max_results_per_query": 5,
-    "initial_queries": 3,
-    "deep_search": true,
     "sources": ["arxiv", "openalex"]
+  }'
+```
+
+**Create collection and chat:**
+
+```bash
+# Create
+curl -X POST http://localhost:8001/api/v1/collections \
+  -H "Content-Type: application/json" \
+  -d '{"papers": [...]}'
+
+# Chat
+curl -N -X POST http://localhost:8001/api/v1/collections/{id}/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{"message": "What methods are used?"}'
+```
+
+**CrewAI orchestrator:**
+
+```bash
+curl -X POST http://localhost:8001/api/v1/orchestrator/run \
+  -H "Content-Type: application/json" \
+  -d '{
+    "workflow": "analyze",
+    "query": "methods in selected papers",
+    "papers": [...],
+    "focus": "methods"
   }'
 ```
 
@@ -150,11 +194,14 @@ curl -N -X POST http://localhost:8000/api/v1/agents/research/iterative/stream \
 | Problem | Likely cause |
 |---------|----------------|
 | "No LLM — set OLLAMA_MODEL" | Ollama not running or model not pulled |
-| "Backend offline" | API not running on port 8000 |
+| "Backend offline" | API not running on port 8001 |
 | Few or no papers | Narrow query, source API limits, or network errors |
-| Weak follow-ups | Try Deep search or more rounds |
-| Synthesis feels incomplete | Only 10 papers go into synthesis context |
+| Selection bar not visible | Wait for search to finish; hard-refresh the page |
+| No synthesis after search | Expected in Phase 2 — open a collection tab and click Generate synthesis |
+| Chat answers seem generic | Selected papers may lack relevant abstracts; try fewer, more focused papers |
 
-## Next phase (coming)
+## Related docs
 
-After search, you will be able to **select papers**, extract metadata, run focused summary/synthesis, and **chat** about those papers (simple RAG). See [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md).
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — scope and architecture
+- [AGENTS.md](./AGENTS.md) — how agents work internally
+- [API.md](./API.md) — endpoint reference

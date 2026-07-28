@@ -1,213 +1,218 @@
-# Phase 2 — Selected Papers, Metadata, and RAG Chat
+# Phase 2 — Selected Papers, Metadata, RAG Chat & CrewAI Orchestrator
 
 **Branch:** `feature/paper-rag`  
-**Worktree:** `ResearchPilot-paper-rag`
+**Worktree:** `ResearchPilot-paper-rag`  
+**Status:** Implemented (MVP)
 
-This phase starts **after** agentic search. The user selects one or many papers from results, then works with a **new agent** that understands only those papers.
+## Summary
 
-## Goals
+Phase 2 extends Phase 1 agentic search with a **select-then-analyze** workflow. Search finds papers; the user picks a subset; a collection session provides metadata, optional synthesis, and RAG chat. A **CrewAI orchestrator** coordinates specialist agents for programmatic/API-driven workflows.
 
-1. **Multi-select papers** in the UI after search (or from a saved list).
-2. **Extract / normalize metadata** for selected papers (structured bibliographic record).
-3. **Summary & synthesis** focused on the **selected** set (not the whole search run).
-4. **Chat agent** — simple RAG: user asks questions; agent answers from selected paper context.
+## Goals (completed)
 
-## User flow (target)
+1. Multi-select papers in the UI after search (paginated, 5 per page).
+2. Extract / normalize metadata for selected papers.
+3. On-demand synthesis focused on the **selected** set (not the whole search run).
+4. Chat agent — simple RAG over selected paper abstracts.
+5. CrewAI orchestrator for `search`, `analyze`, and `full` workflows.
 
-```text
-1. Run agentic search (Phase 1)
-2. User checks papers in results list
-3. Click "Analyze selected" (or similar)
-4. Backend builds a paper collection / session
-5. Optional: enrich metadata from source APIs
-6. User gets:
-   - structured metadata export (JSON / table)
-   - synthesis of selected papers only
-   - chat panel: "What methods do these papers share?"
-```
-
-## Scope (MVP)
-
-### In scope
-
-- Paper selection in frontend (checkboxes + select all)
-- `POST /api/v1/collections` — create collection from paper IDs / payloads
-- `GET /api/v1/collections/{id}` — metadata for papers in collection
-- `POST /api/v1/collections/{id}/synthesize` — LLM summary of selected papers
-- `POST /api/v1/collections/{id}/chat` — RAG chat (streamed)
-- In-memory or simple file-backed collection store (no DB required for MVP)
-- RAG retrieval: **abstract + title + authors** as chunks (no vector DB required for MVP — top-k by keyword or full context if N papers small)
-
-### Out of scope (later)
-
-- PDF download and full-text parsing
-- Vector database / embeddings at scale
-- Persistent user accounts
-- Cross-session library management
-
-## Proposed architecture
+## User flow
 
 ```text
-┌─────────────────────────────────────────────────────────────┐
-│  Frontend                                                   │
-│  Search results + checkboxes + Chat panel                   │
-└───────────────────────────┬─────────────────────────────────┘
-                            │
-┌───────────────────────────▼─────────────────────────────────┐
-│  API                                                        │
-│  collections.py   chat.py (or agents/paper_chat.py)         │
-└───────────────────────────┬─────────────────────────────────┘
-                            │
-        ┌───────────────────┼───────────────────┐
-        ▼                   ▼                   ▼
- PaperCollection      MetadataService      PaperChatAgent
- (store selected)     (normalize/enrich)   (RAG + stream)
+1. Run agentic search
+2. Browse paginated results; check papers on any page
+3. Click "Open collection tab" (sticky bottom bar or inline button)
+4. Collection tab opens between search results and paper list:
+   a. Metadata extracted automatically
+   b. User clicks "Generate synthesis" when ready
+   c. User chats about the selected papers (RAG)
+5. Open multiple collection tabs for different paper sets
 ```
 
-## New components (planned)
+## Architecture
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│  Frontend (index.html + app.js)                                 │
+│  Search → paginated results → selection dock → collection tabs  │
+└────────────────────────────┬────────────────────────────────────┘
+                             │ HTTP / SSE
+┌────────────────────────────▼────────────────────────────────────┐
+│  FastAPI                                                          │
+│  /agents/*   /collections/*   /orchestrator/*   /discovery/*      │
+└────────────────────────────┬────────────────────────────────────┘
+                             │
+     ┌───────────────────────┼───────────────────────┐
+     ▼                       ▼                       ▼
+IterativeResearchAgent   PaperChatAgent      ResearchCrewOrchestrator
+(search)                 (synthesis + chat)  (CrewAI crews + tools)
+     │                       │                       │
+     ▼                       ▼                       ▼
+PaperDiscoveryService   PaperRAGService       Orchestrator tools
+                        MetadataExtractor     (wrap agents above)
+     │
+     ▼
+CollectionStore (in-memory)
+```
+
+## Implemented components
 
 ### Backend
 
-| Component | Path (planned) | Role |
-|-----------|----------------|------|
-| `PaperCollection` model | `app/models/collection.py` | ID, papers[], created_at |
-| `CollectionStore` | `app/services/collection_store.py` | Create/read collections |
-| `MetadataExtractor` | `app/services/metadata_extractor.py` | Normalize `Paper` → citation metadata |
-| `PaperChatAgent` | `app/agents/paper_chat_agent.py` | Chat with paper context |
-| `PaperRAGService` | `app/services/paper_rag.py` | Build context from selected papers |
-| Endpoints | `app/api/v1/endpoints/collections.py` | CRUD + synthesize + chat |
+| Component | Path | Role |
+|-----------|------|------|
+| `PaperCollection` | `app/models/collection.py` | ID, papers[], created_at |
+| `CollectionStore` | `app/services/collection_store.py` | In-memory create/read/chat history |
+| `MetadataExtractor` | `app/services/metadata_extractor.py` | Normalize paper dict → bibliographic record |
+| `PaperRAGService` | `app/services/paper_rag.py` | Build LLM context from selected papers |
+| `PaperChatAgent` | `app/agents/paper_chat_agent.py` | Synthesis + RAG chat (streaming) |
+| `IterativeResearchAgent` | `app/agents/iterative_research_agent.py` | Multi-round search (`skip_synthesis` default) |
+| `ResearchCrewOrchestrator` | `app/orchestrator/research_crew.py` | CrewAI crews for search/analyze/full |
+| `LangChainCrewLLM` | `app/orchestrator/crew_llm.py` | Bridge Ollama/OpenAI/FakeLLM to CrewAI |
+| Orchestrator tools | `app/orchestrator/tools.py` | CrewAI tools wrapping agents |
+| Collections API | `app/api/v1/endpoints/collections.py` | CRUD + metadata + synthesize + chat |
+| Orchestrator API | `app/api/v1/endpoints/orchestrator.py` | `POST /orchestrator/run` |
+| Agents API | `app/api/v1/endpoints/agents.py` | Search + status (unchanged surface) |
 
 ### Frontend
 
-| Area | Changes |
-|------|---------|
-| Results list | Checkboxes, selected count, "Analyze selected" |
-| Collection view | Metadata table, export JSON |
-| Chat | Message list + input, streamed replies |
+| Area | Implementation |
+|------|----------------|
+| Search results | Progress card, search log, no post-search synthesis |
+| Paper list | 5 papers per page with pagination controls |
+| Selection | Checkboxes persist across pages; sticky bottom dock |
+| Collection tabs | Metadata table, on-demand synthesis, chat panel |
+| Layout | Collections sit between search progress and paper list |
 
-## API sketch (MVP)
+## RAG strategy (MVP)
 
-### Create collection
+For small selections (≤ ~20 papers):
 
-`POST /api/v1/collections`
+1. Build context from title, authors, abstract per paper (`build_paper_context`).
+2. Full context passed to LLM — no vector DB, no embeddings.
+3. Chat history: last 8 turns included in prompt.
+4. Responses must cite paper titles/ids; agent says when info is missing.
 
-```json
-{
-  "papers": [
-    { "id": "arxiv:2301.12345", "source": "arxiv", ... }
-  ]
-}
-```
+**Upgrade path:** embeddings + vector store for larger collections.
 
-Response: `{ "collection_id": "...", "paper_count": 5 }`
+## CrewAI orchestrator
 
-### Get metadata
+Three workflows via `POST /api/v1/orchestrator/run`:
 
-`GET /api/v1/collections/{id}/metadata`
+| Workflow | Crew process | Agents | Tools used |
+|----------|--------------|--------|------------|
+| `search` | Sequential | Paper Search Specialist | `search_academic_papers` |
+| `analyze` | Sequential | Metadata Analyst → Synthesis Writer | `extract_paper_metadata`, `synthesize_selected_papers` |
+| `full` | Hierarchical | Research Orchestrator (manager) + specialists | All tools |
 
-Returns normalized bibliographic records per paper.
+Tools always execute after crew kickoff to ensure state is populated even when the LLM does not invoke tools (e.g. tests with `FakeLLM`).
 
-### Synthesize selected papers
+See [AGENTS.md](./AGENTS.md#crewai-orchestrator) for details.
 
-`POST /api/v1/collections/{id}/synthesize`
+## API overview
 
-```json
-{
-  "focus": "methods and limitations",
-  "stream": true
-}
-```
+| Endpoint | Purpose |
+|----------|---------|
+| `POST /api/v1/collections` | Create collection from selected papers |
+| `GET /api/v1/collections/{id}` | Get collection detail |
+| `GET /api/v1/collections/{id}/metadata` | Normalized metadata records |
+| `POST /api/v1/collections/{id}/synthesize` | Synthesis (JSON) |
+| `POST /api/v1/collections/{id}/synthesize/stream` | Synthesis (SSE) |
+| `POST /api/v1/collections/{id}/chat` | Chat (JSON) |
+| `POST /api/v1/collections/{id}/chat/stream` | Chat (SSE) |
+| `POST /api/v1/orchestrator/run` | CrewAI workflow run |
+| `POST /api/v1/agents/research/iterative/stream` | Streaming search (no synthesis by default) |
 
-### Chat (RAG)
+Full schemas: [API.md](./API.md).
 
-`POST /api/v1/collections/{id}/chat`
+## Design decisions
 
-```json
-{
-  "message": "Which papers use retrieval augmentation?",
-  "stream": true
-}
-```
+### No post-search synthesis
 
-SSE events: `chunk`, `done`, `error`.
+Phase 1 synthesized all found papers automatically. Phase 2 sets `skip_synthesis: true` by default so the user controls when and which papers get analyzed.
 
-## Simple RAG strategy (MVP)
+### Collections are in-memory
 
-For small selections (≤ ~15 papers):
+`CollectionStore` is a process-local dict. Collections are lost on server restart. Sufficient for MVP; persistent storage is a future upgrade.
 
-1. Build context string from each paper: title, authors, abstract, key metadata.
-2. Optionally split each abstract into chunks if long.
-3. For each user message:
-   - If papers fit in context window → **full context** (no retrieval needed).
-   - Else → keyword match or simple embedding-free scoring on abstracts.
-4. Prompt: system role + paper context + user message + chat history (last N turns).
+### CrewAI + existing agents
 
-Upgrade path: embeddings + vector store when collections grow.
+The orchestrator does not replace `IterativeResearchAgent` or `PaperChatAgent`. CrewAI tools call into them, preserving test coverage and allowing direct API use without CrewAI.
 
-## `PaperChatAgent` behavior (planned)
+### Tool fallback
 
-Similar to `IterativeResearchAgent` but:
+`_ensure_search_state` and `_ensure_analyze_state` run tools directly if the crew did not populate state. This keeps API responses reliable with small/local models.
 
-- **No external search** — only answers from provided papers
-- **Grounded responses** — cite paper title or id when possible
-- **Streaming** — same SSE pattern as iterative search
-- Uses shared `get_llm()` and `AgentContext`
+## Out of scope (future)
+
+- PDF download and full-text parsing
+- Vector database / embeddings at scale
+- Persistent user accounts and cross-session libraries
+- Frontend integration with `/orchestrator/run` (API-only for now)
+- Streaming orchestrator runs
 
 ## Implementation checklist
 
 ### Phase 2.1 — Backend foundation
 
-- [ ] `PaperCollection` model + in-memory store
-- [ ] `POST/GET /collections`
-- [ ] `MetadataExtractor` from existing `Paper` dicts
-- [ ] Tests for collection + metadata
+- [x] `PaperCollection` model + in-memory store
+- [x] `POST/GET /collections`
+- [x] `MetadataExtractor` from existing `Paper` dicts
+- [x] Tests for collection + metadata
 
 ### Phase 2.2 — Synthesis on selection
 
-- [ ] `POST /collections/{id}/synthesize` (+ stream)
-- [ ] Reuse synthesis prompt patterns from `IterativeResearchAgent`
-- [ ] All selected papers in context (with truncation strategy)
+- [x] `POST /collections/{id}/synthesize` (+ stream)
+- [x] Synthesis prompt in `PaperChatAgent`
+- [x] On-demand (not automatic on collection open)
 
 ### Phase 2.3 — Chat agent
 
-- [ ] `PaperChatAgent` + `PaperRAGService`
-- [ ] `POST /collections/{id}/chat` (+ stream)
-- [ ] Session message history (in collection or separate chat session)
+- [x] `PaperChatAgent` + `PaperRAGService`
+- [x] `POST /collections/{id}/chat` (+ stream)
+- [x] Chat history in request body
 
 ### Phase 2.4 — Frontend
 
-- [ ] Paper checkboxes on search results
-- [ ] Collection / analyze panel
-- [ ] Metadata display + JSON export
-- [ ] Chat UI with streaming
+- [x] Paper checkboxes on search results
+- [x] Paginated results (5 per page)
+- [x] Sticky selection dock
+- [x] Collection tabs (metadata, synthesis, chat)
+- [x] No post-search synthesis in UI
 
-### Phase 2.5 — Polish
+### Phase 2.5 — Orchestrator
 
-- [ ] Error states, empty selection
-- [ ] Docs update
-- [ ] Integration tests
+- [x] CrewAI dependency
+- [x] `ResearchCrewOrchestrator` with search/analyze/full workflows
+- [x] `POST /api/v1/orchestrator/run`
+- [x] Tests
+
+### Phase 2.6 — Docs
+
+- [x] README, USER_GUIDE, API, AGENTS, ARCHITECTURE, DEVELOPER updated
 
 ## Dependencies on Phase 1
 
-Phase 2 reuses:
-
 - `Paper` model and paper JSON shape from search results
 - `get_llm()` / streaming patterns
-- SSE client code in `app.js` (extend for chat)
-- Source metadata fields already on papers
+- `IterativeResearchAgent` for search (with `skip_synthesis`)
+- `PaperDiscoveryService` and source adapters
+- SSE client patterns in `app.js`
 
-## Development setup (RAG worktree)
+## Development setup
 
 ```bash
 cd /home/farhad/ResearchPilotAI/ResearchPilot-paper-rag
 cd backend && uv sync
 uv run uvicorn app.main:app --reload --port 8001
-```
 
-Use a different port if agentic-search worktree runs on 8000.
+cd frontend && python3 -m http.server 3001
+```
 
 ## Related docs
 
-- [AGENTS.md](./AGENTS.md) — Phase 1 agent details
-- [USER_GUIDE.md](./USER_GUIDE.md) — current UI usage
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — worktrees and layout
+- [USER_GUIDE.md](./USER_GUIDE.md) — how to use the UI
+- [API.md](./API.md) — endpoint reference
+- [AGENTS.md](./AGENTS.md) — agent and orchestrator internals
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — system layout
+- [DEVELOPER.md](./DEVELOPER.md) — contributor guide

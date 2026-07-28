@@ -1,26 +1,28 @@
 # Agents — Design and Behavior
 
-This document explains every agent, LLM call, data flow, and function in the current agentic search phase.
+This document explains every agent, the CrewAI orchestrator, LLM calls, data flows, and key functions in Phase 2.
 
 ## Overview
 
 ```text
-User question
-    │
-    ▼
-┌───────────────────────────────────────┐
-│  IterativeResearchAgent               │
-│  1. Plan queries (LLM)                │
-│  2. Search sources (no LLM)           │
-│  3. Follow-up queries (LLM)           │
-│  4. Synthesize (LLM, streamed)        │
-└───────────────────────────────────────┘
-    │
-    ▼
-Papers + synthesis + search log
+                    ┌─────────────────────────┐
+                    │  ResearchCrewOrchestrator│
+                    │  (CrewAI)               │
+                    └───────────┬─────────────┘
+                                │ tools
+              ┌─────────────────┼─────────────────┐
+              ▼                 ▼                 ▼
+   IterativeResearchAgent   MetadataExtractor   PaperChatAgent
+   (search)                (normalize)         (synthesis + chat)
 ```
 
-There is **one** production agent today: `IterativeResearchAgent`. The codebase is structured so more agents can share `BaseAgent`, `AgentContext`, and `get_llm()`.
+Phase 2 has two production agents plus a CrewAI orchestrator that coordinates them:
+
+| Component | File | Role |
+|-----------|------|------|
+| `IterativeResearchAgent` | `iterative_research_agent.py` | Multi-round paper search |
+| `PaperChatAgent` | `paper_chat_agent.py` | Synthesis + RAG chat on selected papers |
+| `ResearchCrewOrchestrator` | `orchestrator/research_crew.py` | CrewAI workflow manager |
 
 ## Core types
 
@@ -30,8 +32,8 @@ Shared input/state for a run.
 
 | Field | Purpose |
 |-------|---------|
-| `query` | User's research question |
-| `data` | Run parameters (`max_rounds`, `deep_search`, etc.) |
+| `query` | User's research question or message |
+| `data` | Run parameters (`max_rounds`, `skip_synthesis`, etc.) |
 | `history` | Reserved for multi-agent pipelines |
 
 Methods: `add(key, value)`, `get(key, default)`.
@@ -49,8 +51,6 @@ Output of `agent.run()`:
 ### `BaseAgent` (`app/agents/base.py`)
 
 Abstract base. Subclasses implement `run(context) -> AgentResult`.
-
-`IterativeResearchAgent` also implements `run_stream(context)` for SSE progress events.
 
 ## LLM layer (`app/agents/llm.py`)
 
@@ -70,11 +70,24 @@ Deterministic stub. Implements `invoke()` and `stream()` for tests.
 
 Used by `/api/v1/agents/status` to report provider and model.
 
+### `get_crew_llm()` (`app/orchestrator/crew_llm.py`)
+
+Returns a CrewAI-compatible LLM:
+
+| Input | CrewAI adapter |
+|-------|----------------|
+| `FakeLLM` | `LangChainCrewLLM` (custom `BaseLLM` wrapper) |
+| `ChatOllama` | CrewAI `LLM` with `openai/{model}` + Ollama `/v1` endpoint |
+| `ChatOpenAI` | CrewAI `LLM` with OpenAI model |
+| Other | `LangChainCrewLLM` fallback |
+
+---
+
 ## IterativeResearchAgent
 
 **File:** `app/agents/iterative_research_agent.py`
 
-**Role:** Turn a research question into multi-round paper search plus a final synthesis.
+**Role:** Turn a research question into multi-round paper search. Synthesis is optional (`skip_synthesis`).
 
 ### Constructor parameters
 
@@ -82,14 +95,12 @@ Used by `/api/v1/agents/status` to report provider and model.
 |-----------|---------|---------|
 | `discovery` | `PaperDiscoveryService()` | Search orchestrator |
 | `llm` | from `get_llm()` | Planning, follow-ups, synthesis |
-| `max_rounds` | 2 | Max search rounds (overridable via context) |
+| `max_rounds` | 2 | Max search rounds |
 | `follow_up_queries` | 2 | Follow-ups per round 2+ |
 | `max_results_per_query` | 5 | Papers per search call |
 | `initial_queries` | 3 | Planned queries in round 1 |
 
 ### Context overrides (`AgentContext.data`)
-
-API request fields map into `context.data`:
 
 | Key | API field | Description |
 |-----|-----------|-------------|
@@ -98,14 +109,13 @@ API request fields map into `context.data`:
 | `max_results_per_query` | `max_results_per_query` | Papers per query |
 | `initial_queries` | `initial_queries` | Round-1 planned query count |
 | `deep_search` | `deep_search` | Use abstracts in follow-up planning |
+| `skip_synthesis` | `skip_synthesis` | Skip final synthesis (Phase 2 default: `true`) |
 
 ### Public methods
 
 #### `run(context) -> AgentResult`
 
-Runs `run_stream()`, collects the final `result` event, returns `AgentResult`.
-
-Used by: `POST /api/v1/agents/research/iterative`
+Runs `run_stream()`, collects the final `result` event.
 
 #### `run_stream(context) -> Iterator[dict]`
 
@@ -119,72 +129,165 @@ Yields SSE-style event dicts. Always ends with `type: "result"`.
 | `search` | After each search | `round`, `query`, `papers_found`, `planned` |
 | `paper` | Per paper found | `paper` (full dict) |
 | `follow_up_queries` | After follow-up planning | `queries`, `round` |
-| `synthesis_chunk` | During synthesis stream | `chunk` |
+| `synthesis_chunk` | During synthesis (if not skipped) | `chunk` |
 | `result` | End of run | `output`, `metadata` |
 
-Used by: `POST /api/v1/agents/research/iterative/stream`
+When `skip_synthesis` is `true`, the final status is `"Found N papers. Select papers to analyze."` and no `synthesis_chunk` events are emitted.
 
 ### Internal methods
 
-#### `_plan_search_queries(research_question, count)`
+| Method | LLM? | Purpose |
+|--------|------|---------|
+| `_plan_search_queries` | Yes | Round-1 query planning |
+| `_generate_follow_up_queries` | Yes | Round 2+ follow-ups from titles/abstracts |
+| `_synthesize_stream` | Yes (stream) | 3-paragraph synthesis (skipped when `skip_synthesis`) |
+| `_safe_search` | No | Calls `discovery.search()` with error handling |
+| `_deduplicate` | No | Dedup by normalized title |
+| `_paper_to_dict` | No | Serialize `Paper` to JSON dict |
 
-**LLM call #1** (round 1 only).
+---
 
-- Input: natural-language research question
-- Output: JSON array of short search query strings
-- FakeLLM: deterministic stubs (`question`, `question survey`, `question methods`)
-- Fallback on failure: `[research_question]`
+## PaperChatAgent
 
-#### `_generate_follow_up_queries(original_query, papers, count, include_abstracts=False)`
+**File:** `app/agents/paper_chat_agent.py`
 
-**LLM call** (each round 2+).
+**Role:** Synthesize and chat over a **fixed set of selected papers** (simple RAG).
 
-- Input: original question + up to **8** papers from **all rounds so far**
-- `include_abstracts=False` (default / Deep search off): **titles only**
-- `include_abstracts=True` (Deep search on): **title + abstract** per paper
-- Output: JSON array of follow-up query strings
-- FakeLLM: `applications`, `benchmarks` suffix stubs
+### Behavior
 
-#### `_synthesize_stream(query, papers, search_log)`
+- **No external search** — only uses provided papers
+- **Grounded responses** — cites paper titles/ids; says when info is missing
+- **Streaming** — `synthesize_stream()` and `chat_stream()` yield text chunks
 
-**LLM call** (final step, streamed).
+### Public methods
 
-- Input:
-  - User question
-  - Count of searches (`len(search_log)`)
-  - Up to **10** papers: **title, authors, full abstract** each
-- Output: streamed text chunks
-- Prompt structure: 3-part synthesis (themes, methods/findings, gaps/directions)
-- FakeLLM: short stub mentioning round count and top titles
-- No papers: `"No papers were found for this query."`
+#### `synthesize_stream(papers, focus="") -> Iterator[str]`
 
-**Note:** Synthesis does **not** use `deep_search`. It always includes abstracts for up to 10 papers when a real LLM is configured.
+Builds context via `build_paper_context()`, prompts LLM for a 3-paragraph synthesis:
+1. Main themes
+2. Key methods or findings
+3. Gaps or open questions
 
-#### `_safe_search(query, max_results)`
+Optional `focus` narrows the synthesis (e.g. *methods*, *limitations*).
 
-Calls `discovery.search()`. On failure logs warning and returns `[]`.
+#### `chat_stream(message, papers, history=None) -> Iterator[str]`
 
-#### `_deduplicate(papers)`
+RAG chat:
+1. `build_paper_context(papers)` — up to 20 papers
+2. `format_chat_history(history)` — last 8 turns
+3. Single LLM call with grounded prompt
 
-Deduplicates by normalized lowercase title (agent-level, after all rounds).
+#### `run(context) -> AgentResult`
 
-#### `_paper_to_dict(paper)`
+Non-streaming wrapper around `chat_stream()`.
 
-Serializes `Paper` model to API/JSON dict including `id`, `source`, `metadata`, etc.
+Used by: collection chat endpoints and orchestrator tools.
 
-#### `_parse_query_list(text)`
+---
 
-Parses LLM output into query strings (JSON array or bullet lines).
+## Paper RAG service (`app/services/paper_rag.py`)
 
-## Paper discovery (not an agent, but used by the agent)
+Not an agent, but used by `PaperChatAgent`.
+
+| Function | Purpose |
+|----------|---------|
+| `build_paper_context(papers, max_papers=20)` | Format title, authors, abstract per paper |
+| `format_chat_history(history, max_turns=8)` | Format recent chat turns for prompt |
+
+---
+
+## Metadata extractor (`app/services/metadata_extractor.py`)
+
+| Function | Purpose |
+|----------|---------|
+| `extract_paper_metadata(paper)` | Normalize one paper dict |
+| `extract_collection_metadata(papers)` | Batch normalize |
+
+Output fields: `id`, `source`, `title`, `authors`, `year`, `citation_count`, `abstract`, `url`, `pdf_url`, etc.
+
+---
+
+## CrewAI orchestrator
+
+**File:** `app/orchestrator/research_crew.py`
+
+**Class:** `ResearchCrewOrchestrator`
+
+Coordinates specialist CrewAI agents via tools that wrap the agents above.
+
+### Workflows
+
+| Workflow | Process | Crew members | Task order |
+|----------|---------|--------------|------------|
+| `search` | Sequential | Paper Search Specialist | Search |
+| `analyze` | Sequential | Metadata Analyst → Synthesis Writer | Metadata → Synthesis |
+| `full` | Hierarchical | Research Orchestrator (manager) + 3 specialists | Search → Metadata → Synthesis |
+
+### OrchestratorState (`app/orchestrator/state.py`)
+
+Shared mutable state passed to tools during a run:
+
+| Field | Purpose |
+|-------|---------|
+| `query` | Research question |
+| `papers` | Papers found or provided |
+| `metadata` | Extracted bibliographic records |
+| `synthesis` | Generated synthesis text |
+| `search_log` | Search round log |
+| `planned_queries` | Round-1 queries |
+| `follow_up_queries` | Follow-up queries |
+| `focus` | Synthesis focus |
+| `chat_history` | Chat turns (orchestrator chat) |
+| `search_*` | Search parameter overrides |
+
+### Tools (`app/orchestrator/tools.py`)
+
+| Tool | Wraps | Mutates state |
+|------|-------|---------------|
+| `search_academic_papers` | `IterativeResearchAgent.run()` | `papers`, `search_log`, queries |
+| `extract_paper_metadata` | `extract_collection_metadata()` | `metadata` |
+| `synthesize_selected_papers` | `PaperChatAgent.synthesize_stream()` | `synthesis` |
+| `chat_about_selected_papers` | `PaperChatAgent.chat_stream()` | `chat_history` |
+
+Tools are created per-run via `build_orchestrator_tools(state, search_agent, chat_agent)`.
+
+### Tool fallback
+
+After `crew.kickoff()`, the orchestrator calls:
+
+- `_ensure_search_state()` — runs search tool if no papers found
+- `_ensure_analyze_state()` — runs metadata + synthesis tools if not populated
+
+This keeps API responses reliable when the LLM does not invoke tools (common with small/local models and in tests).
+
+### `run()` return value
+
+```python
+{
+    "workflow": "analyze",
+    "crew_output": "...",      # CrewAI narrative output
+    "query": "...",
+    "total_papers": 3,
+    "papers": [...],
+    "metadata": [...],
+    "synthesis": "...",
+    "search_log": [...],
+    "planned_queries": [...],
+    "follow_up_queries": [...],
+    "focus": "...",
+    "chat_reply": "..."       # if message provided
+}
+```
+
+---
+
+## Paper discovery (used by search agent)
 
 ### `PaperDiscoveryService` (`app/services/paper_discovery.py`)
 
 | Method | Behavior |
 |--------|----------|
-| `search(query, max_results)` | Parallel search all sources, dedupe, rank, cap results |
-
-Ranking heuristic: citation count → author count → abstract length.
+| `search(query, max_results)` | Parallel search all sources, dedupe, rank, cap |
 
 ### Sources (`app/services/sources/`)
 
@@ -194,58 +297,107 @@ Ranking heuristic: citation count → author count → abstract length.
 | Semantic Scholar | `SemanticScholarSource` | `semantic_scholar` |
 | OpenAlex | `OpenAlexSource` | `openalex` |
 
-Each implements `BasePaperSource.search(query, max_results) -> list[Paper]`.
+---
 
-### `build_discovery_service(source_names)` (`discovery_factory.py`)
+## Collection store (`app/services/collection_store.py`)
 
-Builds a `PaperDiscoveryService` limited to requested source names.
+In-memory store for paper collections.
 
-## Paper model (`app/models/paper.py`)
+| Method | Purpose |
+|--------|---------|
+| `create(papers)` | New collection with UUID |
+| `get(id)` | Retrieve collection |
+| `append_chat(id, role, content)` | Store chat message |
 
-| Field | Description |
-|-------|-------------|
-| `source` | `arxiv`, `semantic_scholar`, `openalex` |
-| `external_id` | ID in source system |
-| `title`, `abstract`, `authors` | Core bibliographic data |
-| `categories` | Subject tags when available |
-| `published`, `updated` | Dates |
-| `url`, `pdf_url` | Links |
-| `metadata` | Source-specific extras (e.g. `citation_count`) |
-| `id` (property) | `{source}:{external_id}` |
+Collections are lost on server restart.
 
-## API endpoints (`app/api/v1/endpoints/agents.py`)
+---
 
-| Endpoint | Agent action |
-|----------|----------------|
+## API endpoints
+
+### Agents (`app/api/v1/endpoints/agents.py`)
+
+| Endpoint | Action |
+|----------|--------|
 | `GET /agents/status` | `get_llm_status()` |
-| `POST /agents/research/iterative` | `agent.run()` |
-| `POST /agents/research/iterative/stream` | `agent.run_stream()` → SSE |
+| `POST /agents/research/iterative` | `IterativeResearchAgent.run()` |
+| `POST /agents/research/iterative/stream` | `IterativeResearchAgent.run_stream()` |
 
-Dependency: `get_iterative_research_agent()` wires default discovery + LLM.
+### Collections (`app/api/v1/endpoints/collections.py`)
 
-## Frontend agent client (`frontend/js/app.js`)
+| Endpoint | Action |
+|----------|--------|
+| `POST /collections` | Create collection |
+| `GET /collections/{id}` | Get collection |
+| `GET /collections/{id}/metadata` | Extract metadata |
+| `POST /collections/{id}/synthesize` | Synthesis (JSON) |
+| `POST /collections/{id}/synthesize/stream` | Synthesis (SSE) |
+| `POST /collections/{id}/chat` | Chat (JSON) |
+| `POST /collections/{id}/chat/stream` | Chat (SSE) |
+
+### Orchestrator (`app/api/v1/endpoints/orchestrator.py`)
+
+| Endpoint | Action |
+|----------|--------|
+| `POST /orchestrator/run` | `ResearchCrewOrchestrator.run()` |
+
+---
+
+## Frontend (`frontend/js/app.js`)
 
 | Function | Role |
 |----------|------|
-| `searchPapers()` | POST stream endpoint with UI settings |
-| `consumeAgentStream()` | Parse SSE `data:` lines |
-| `applyStreamEvent()` | Update state per event type |
-| `renderSearchResults()` | Stable DOM updates (no full-page flash) |
-| `queueSynthesisText()` / `stepTypingAnimation()` | Typewriter synthesis display |
+| `searchPapers()` | Streaming search with `skip_synthesis: true` |
+| `consumeAgentStream()` | Parse SSE events |
+| `renderSearchResults()` | Progress card + paper list |
+| `renderPapersGrid()` | Paginated paper cards (5/page) |
+| `updateSelectionUI()` | Selection bar + sticky dock |
+| `openSelectedPapersTab()` | Create collection, load metadata |
+| `requestCollectionSynthesis()` | Stream synthesis for active tab |
+| `sendCollectionChat()` | Stream chat for active tab |
+| `renderCollectionWorkspace()` | Collection tabs UI |
 
-## LLM call summary per full run
+---
+
+## LLM call summary
+
+### Search run (`skip_synthesis: true`, default)
 
 For `max_rounds=2`, `follow_up_queries=2`, `initial_queries=3`:
 
-| Step | LLM? | Uses |
-|------|------|------|
-| Plan 3 queries | Yes | User question |
-| 3 searches | No | External APIs |
-| Plan 2 follow-ups | Yes | Question + up to 8 papers (titles or titles+abstracts) |
-| 2 searches | No | External APIs |
-| Synthesis | Yes (stream) | Question + up to 10 papers (title, authors, abstract) |
+| Step | LLM? |
+|------|------|
+| Plan 3 queries | Yes |
+| 3 searches | No |
+| Plan 2 follow-ups | Yes |
+| 2 searches | No |
+| Synthesis | **Skipped** |
 
-Total: **3 LLM calls** (1 plan + 1 follow-up batch + 1 synthesis) for that configuration.
+Total: **2 LLM calls** (plan + follow-up batch).
+
+### Collection synthesis
+
+| Step | LLM? |
+|------|------|
+| Metadata extraction | No (rule-based normalization) |
+| Synthesis | Yes (1 streamed call) |
+
+### Collection chat (per message)
+
+| Step | LLM? |
+|------|------|
+| RAG reply | Yes (1 streamed call) |
+
+### Orchestrator `analyze` workflow
+
+| Step | LLM? |
+|------|------|
+| Crew kickoff | Yes (agent reasoning) |
+| Metadata tool | No |
+| Synthesis tool | Yes |
+| Optional chat | Yes |
+
+---
 
 ## Testing without a real LLM
 
@@ -254,11 +406,12 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-Tests use `FakeLLM` and mocked `PaperDiscoveryService`.
+Tests use `FakeLLM`, mocked `PaperDiscoveryService`, and orchestrator tool fallbacks.
 
 ## Related docs
 
-- [USER_GUIDE.md](./USER_GUIDE.md) — UI and settings
-- [API.md](./API.md) — request/response schemas
+- [USER_GUIDE.md](./USER_GUIDE.md) — UI usage
+- [API.md](./API.md) — endpoint schemas
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — system layout
-- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — next phase: select papers + RAG chat
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — phase scope
+- [DEVELOPER.md](./DEVELOPER.md) — contributor guide

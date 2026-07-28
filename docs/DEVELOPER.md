@@ -1,48 +1,85 @@
-# Developer Guide — Agentic Search
+# Developer Guide — Paper RAG (Phase 2)
 
 ## Documentation index
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
-| [USER_GUIDE.md](./USER_GUIDE.md) | End users | UI, rounds, deep search, synthesis |
-| [AGENTS.md](./AGENTS.md) | Developers | Agents, LLM calls, functions, data flow |
+| [USER_GUIDE.md](./USER_GUIDE.md) | End users | UI, search, collections, chat |
+| [AGENTS.md](./AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
 | [API.md](./API.md) | Integrators | REST/SSE endpoints and schemas |
-| [ARCHITECTURE.md](./ARCHITECTURE.md) | Developers | Layout, worktrees, phase boundaries |
-| [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) | Next phase | Selected papers + RAG chat plan |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Developers | Layout, worktrees, data flows |
+| [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 scope and status |
+
+## Setup
+
+```bash
+cd backend && uv sync
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+
+cd frontend && python3 -m http.server 3001
+```
+
+Requires Python ≥ 3.13, [uv](https://docs.astral.sh/uv/), and optionally Ollama.
 
 ## Architecture (summary)
 
 ```text
-┌─────────────────────────────────────┐
-│  API (FastAPI)                      │
-│  agents.py, discovery.py (sources)  │
-├─────────────────────────────────────┤
-│  IterativeResearchAgent + Ollama    │
-├─────────────────────────────────────┤
-│  PaperDiscoveryService              │
-│  arXiv, Semantic Scholar, OpenAlex  │
-└─────────────────────────────────────┘
+┌─────────────────────────────────────────────┐
+│  API (FastAPI)                              │
+│  agents.py, collections.py, orchestrator  │
+├─────────────────────────────────────────────┤
+│  Agents: IterativeResearch, PaperChat       │
+│  Orchestrator: ResearchCrewOrchestrator     │
+├─────────────────────────────────────────────┤
+│  Services: discovery, collections, RAG    │
+└─────────────────────────────────────────────┘
 ```
-
-## Agentic search flow
-
-1. User sends a natural-language research question.
-2. `IterativeResearchAgent` asks the LLM to plan concise academic search queries.
-3. `PaperDiscoveryService` searches configured sources in parallel.
-4. The LLM generates follow-up queries from intermediate results (titles, or titles+abstracts if `deep_search`).
-5. Papers are deduplicated and synthesized into a report (streamed).
 
 ## Key files
 
+### Agents
+
 | Path | Role |
 |------|------|
-| `app/agents/iterative_research_agent.py` | Agentic search logic + streaming events |
+| `app/agents/iterative_research_agent.py` | Multi-round search + optional synthesis |
+| `app/agents/paper_chat_agent.py` | Synthesis + RAG chat over selected papers |
 | `app/agents/llm.py` | Ollama / OpenAI / FakeLLM factory |
 | `app/agents/base.py` | `AgentContext`, `AgentResult`, `BaseAgent` |
-| `app/services/paper_discovery.py` | Multi-source search orchestrator |
-| `app/services/discovery_factory.py` | Source selection helper |
-| `app/api/v1/endpoints/agents.py` | `/agents/research/iterative` (+ stream) |
-| `frontend/js/app.js` | Streaming search UI |
+
+### Orchestrator (CrewAI)
+
+| Path | Role |
+|------|------|
+| `app/orchestrator/research_crew.py` | `ResearchCrewOrchestrator` — search/analyze/full crews |
+| `app/orchestrator/tools.py` | CrewAI tools wrapping agents |
+| `app/orchestrator/crew_llm.py` | `LangChainCrewLLM` — bridge to CrewAI |
+| `app/orchestrator/state.py` | `OrchestratorState` shared tool state |
+
+### Services
+
+| Path | Role |
+|------|------|
+| `app/services/paper_discovery.py` | Multi-source search |
+| `app/services/collection_store.py` | In-memory collection storage |
+| `app/services/metadata_extractor.py` | Paper dict → bibliographic record |
+| `app/services/paper_rag.py` | Context building for chat/synthesis |
+
+### API
+
+| Path | Role |
+|------|------|
+| `app/api/v1/endpoints/agents.py` | Search + LLM status |
+| `app/api/v1/endpoints/collections.py` | Collections CRUD + synthesize + chat |
+| `app/api/v1/endpoints/orchestrator.py` | `POST /orchestrator/run` |
+| `app/api/v1/endpoints/discovery.py` | Source listing |
+
+### Frontend
+
+| Path | Role |
+|------|------|
+| `frontend/js/app.js` | Search streaming, pagination, selection, collection tabs |
+| `frontend/index.html` | Layout and form controls |
+| `frontend/css/styles.css` | Paper cards, tabs, selection dock |
 
 ## Adding a paper source
 
@@ -50,25 +87,39 @@
 2. Register in `app/services/discovery_factory.py` `SOURCE_MAP`.
 3. Add tests under `backend/tests/`.
 
+## Adding an orchestrator workflow
+
+1. Add a value to `OrchestratorWorkflow` in `research_crew.py`.
+2. Define agents, tasks, and crew in a `_run_*_crew` method.
+3. Add or reuse tools in `tools.py`.
+4. Extend `OrchestratorRunRequest` schema if new parameters are needed.
+5. Add tests in `tests/test_orchestrator.py`.
+
+## Adding a CrewAI tool
+
+```python
+@tool("my_tool_name")
+def my_tool(arg: str) -> str:
+  """Docstring required by CrewAI."""
+  # mutate state, call existing agent/service
+  return json.dumps(result)
+```
+
+Register in `build_orchestrator_tools()` and assign to the relevant agent.
+
 ## Worktrees
 
 ```bash
-# Main repo root
 cd /path/to/ResearchPilotAI
 
-# This phase (agentic search)
 git worktree add ../ResearchPilot-agentic-search feature/agentic-search
-
-# Next phase (paper selection + RAG chat)
 git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
 ```
 
 | Worktree | Branch | Scope |
 |----------|--------|--------|
-| `ResearchPilot-agentic-search` | `feature/agentic-search` | Multi-round search + synthesis |
-| `ResearchPilot-paper-rag` | `feature/paper-rag` | Select papers, metadata, RAG chat |
-
-This branch intentionally excludes library, vector index, PDF parsing, and ranking beyond basic discovery scoring.
+| `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1 |
+| `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2 (this) |
 
 ## Tests
 
@@ -77,6 +128,35 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-## Next phase
+| Test file | Covers |
+|-----------|--------|
+| `test_iterative_research.py` | Search agent |
+| `test_collections.py` | Collection API |
+| `test_paper_chat.py` | PaperChatAgent |
+| `test_orchestrator.py` | CrewAI tools + orchestrator |
+| `test_orchestrator_api.py` | Orchestrator endpoint |
+| `test_api.py` | Agents API |
+| `test_paper_discovery.py` | Discovery service |
 
-See [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) for the implementation plan in `ResearchPilot-paper-rag`.
+## Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OLLAMA_MODEL` | `gemma3:4b` | Ollama model; set `""` to disable |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama URL |
+| `OPENAI_API_KEY` | — | OpenAI fallback |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+
+## Conventions
+
+- **Streaming**: prefer `*_stream` methods; aggregate in non-stream endpoints.
+- **Agents**: implement `run()` via `run_stream()` where applicable.
+- **Schemas**: Pydantic models in `app/schemas/`; one file per domain.
+- **Tests**: use `FakeLLM` and mocked discovery; no network in unit tests.
+- **CrewAI tools**: always include docstrings; bind to `OrchestratorState` via closure.
+
+## Related docs
+
+- [AGENTS.md](./AGENTS.md) — detailed agent behavior
+- [API.md](./API.md) — endpoint reference
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — phase design
