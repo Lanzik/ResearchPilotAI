@@ -3,6 +3,11 @@ const API_BASE_URL = 'http://localhost:8000';
 const state = {
     currentSearchResults: [],
     lastAgenticSearch: null,
+    streaming: false,
+    renderedPaperKeys: new Set(),
+    visibleSynthesis: '',
+    pendingSynthesisText: '',
+    typingFrameId: null,
 };
 
 const elements = {
@@ -10,6 +15,7 @@ const elements = {
     maxResults: document.getElementById('maxResults'),
     searchMaxRounds: document.getElementById('searchMaxRounds'),
     searchFollowUps: document.getElementById('searchFollowUps'),
+    deepSearch: document.getElementById('deepSearch'),
     searchBtn: document.getElementById('searchBtn'),
     llmStatusBadge: document.getElementById('llmStatusBadge'),
     tryQueries: document.querySelectorAll('.try-query'),
@@ -77,6 +83,55 @@ function truncate(text, maxLength = 280) {
     return text.substring(0, maxLength).trim() + '...';
 }
 
+function escapeHtml(text) {
+    return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getPaperKey(paper) {
+    return `${paper.source || 'unknown'}::${paper.title || 'untitled'}`;
+}
+
+function stopTypingAnimation() {
+    if (state.typingFrameId) {
+        cancelAnimationFrame(state.typingFrameId);
+        state.typingFrameId = null;
+    }
+}
+
+function syncSynthesisText() {
+    const synthesisText = document.getElementById('synthesisText');
+    if (synthesisText) {
+        synthesisText.textContent = state.visibleSynthesis;
+    }
+}
+
+function stepTypingAnimation() {
+    if (!state.pendingSynthesisText.length) {
+        state.typingFrameId = null;
+        return;
+    }
+
+    const charsPerFrame = 1;
+    state.visibleSynthesis += state.pendingSynthesisText.slice(0, charsPerFrame);
+    state.pendingSynthesisText = state.pendingSynthesisText.slice(charsPerFrame);
+    syncSynthesisText();
+
+    state.typingFrameId = requestAnimationFrame(stepTypingAnimation);
+}
+
+function queueSynthesisText(text) {
+    if (!text) return;
+    state.pendingSynthesisText += text;
+    if (!state.typingFrameId) {
+        state.typingFrameId = requestAnimationFrame(stepTypingAnimation);
+    }
+}
+
 function renderPaperCard(paper, index) {
     const delay = index * 50;
     return `
@@ -107,6 +162,126 @@ function renderPaperCard(paper, index) {
     `;
 }
 
+function initStreamingSearchState(query) {
+    stopTypingAnimation();
+    state.streaming = true;
+    state.currentSearchResults = [];
+    state.renderedPaperKeys = new Set();
+    state.visibleSynthesis = '';
+    state.pendingSynthesisText = '';
+    state.lastAgenticSearch = {
+        query,
+        planned_queries: [],
+        total_papers: 0,
+        search_log: [],
+        follow_up_queries: [],
+        papers: [],
+        synthesis: '',
+        statusMessage: 'Starting agent…',
+    };
+    renderSearchResults();
+}
+
+function applyStreamEvent(event) {
+    const data = state.lastAgenticSearch;
+    if (!data) return;
+
+    switch (event.type) {
+        case 'status':
+            data.statusMessage = event.message;
+            break;
+        case 'planned_queries':
+            data.planned_queries = event.queries || [];
+            break;
+        case 'follow_up_queries':
+            data.follow_up_queries = [...data.follow_up_queries, ...(event.queries || [])];
+            break;
+        case 'search':
+            data.search_log.push({
+                round: event.round,
+                query: event.query,
+                papers_found: event.papers_found,
+                planned: event.planned,
+            });
+            break;
+        case 'paper':
+            if (event.paper) {
+                const exists = state.currentSearchResults.some(
+                    p => p.title === event.paper.title && p.source === event.paper.source
+                );
+                if (!exists) {
+                    state.currentSearchResults.push(event.paper);
+                    data.papers = state.currentSearchResults;
+                    data.total_papers = state.currentSearchResults.length;
+                }
+            }
+            break;
+        case 'synthesis_chunk':
+            data.synthesis = (data.synthesis || '') + (event.chunk || '');
+            queueSynthesisText(event.chunk || '');
+            break;
+        case 'result':
+            const output = event.output || {};
+            state.lastAgenticSearch = {
+                ...output,
+                statusMessage: null,
+            };
+            state.currentSearchResults = output.papers || [];
+            {
+                const finalSynthesis = output.synthesis || '';
+                const alreadyScheduled = state.visibleSynthesis + state.pendingSynthesisText;
+                if (finalSynthesis.startsWith(alreadyScheduled)) {
+                    queueSynthesisText(finalSynthesis.slice(alreadyScheduled.length));
+                } else {
+                    stopTypingAnimation();
+                    state.visibleSynthesis = '';
+                    state.pendingSynthesisText = '';
+                    queueSynthesisText(finalSynthesis);
+                }
+            }
+            break;
+        default:
+            break;
+    }
+    renderSearchResults();
+}
+
+async function consumeAgentStream(response) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+
+        for (const part of parts) {
+            const line = part.split('\n').find(l => l.startsWith('data: '));
+            if (!line) continue;
+            try {
+                applyStreamEvent(JSON.parse(line.slice(6)));
+            } catch (err) {
+                console.warn('Failed to parse stream event:', err);
+            }
+        }
+    }
+
+    if (buffer.trim()) {
+        const line = buffer.split('\n').find(l => l.startsWith('data: '));
+        if (line) {
+            try {
+                applyStreamEvent(JSON.parse(line.slice(6)));
+            } catch (err) {
+                console.warn('Failed to parse final stream event:', err);
+            }
+        }
+    }
+}
+
 async function searchPapers() {
     const query = elements.searchInput.value.trim();
     if (!query) return;
@@ -114,15 +289,16 @@ async function searchPapers() {
     const maxResults = parseInt(elements.maxResults.value, 10) || 10;
     const maxRounds = parseInt(elements.searchMaxRounds?.value, 10) || 2;
     const followUps = parseInt(elements.searchFollowUps?.value, 10);
+    const deepSearch = Boolean(elements.deepSearch?.checked);
     const selectedSources = Array.from(elements.sourceCheckboxes)
         .filter(cb => cb.checked)
         .map(cb => cb.value);
 
     setLoading(elements.searchBtn, true, 'Agent thinking…');
-    showLoading(elements.searchResultsContainer);
+    initStreamingSearchState(query);
 
     try {
-        const response = await fetch(`${API_BASE_URL}/api/v1/agents/research/iterative`, {
+        const response = await fetch(`${API_BASE_URL}/api/v1/agents/research/iterative/stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -131,28 +307,28 @@ async function searchPapers() {
                 follow_up_queries: Number.isFinite(followUps) ? followUps : 2,
                 max_results_per_query: maxResults,
                 initial_queries: 3,
+                deep_search: deepSearch,
                 sources: selectedSources,
             }),
         });
 
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        state.lastAgenticSearch = data;
-        state.currentSearchResults = data.papers || [];
-        renderSearchResults();
+        await consumeAgentStream(response);
     } catch (err) {
+        state.streaming = false;
         showError(
             elements.searchResultsContainer,
             err.message || 'Agentic search failed. Is the backend running with Ollama?'
         );
     } finally {
+        state.streaming = false;
         setLoading(elements.searchBtn, false);
     }
 }
 
 function renderSearchResults() {
     const data = state.lastAgenticSearch;
-    if (!data || (state.currentSearchResults.length === 0 && !data.synthesis)) {
+    if (!data) {
         showEmpty(
             elements.searchResultsContainer,
             'Ask a research question',
@@ -161,48 +337,92 @@ function renderSearchResults() {
         return;
     }
 
-    const papersHtml = state.currentSearchResults.map((paper, i) => renderPaperCard(paper, i)).join('');
-    elements.searchResultsContainer.innerHTML = `
-        <div class="bg-white rounded-xl border border-slate-200 p-6 mb-4 fade-in">
-            <h3 class="text-lg font-semibold text-slate-900 mb-1">Agent synthesis</h3>
-            <p class="text-sm text-slate-600 mb-4">
-                ${data.total_papers || 0} unique papers · ${elements.searchInput.value.trim()}
-            </p>
-            ${(data.planned_queries || []).length ? `
-                <div class="mb-4">
+    if (!document.getElementById('agentSynthesisCard')) {
+        elements.searchResultsContainer.innerHTML = `
+            <div id="agentSynthesisCard" class="bg-white rounded-xl border border-slate-200 p-6 mb-4 fade-in">
+                <h3 class="text-lg font-semibold text-slate-900 mb-1">Agent synthesis</h3>
+                <p id="agentSummaryLine" class="text-sm text-slate-600 mb-4"></p>
+                <div id="agentStatus" class="mb-4"></div>
+                <div id="plannedQueriesSection" class="mb-4 hidden">
                     <p class="text-sm font-medium text-slate-700 mb-1">Planned queries</p>
-                    <div class="flex flex-wrap gap-2">
-                        ${data.planned_queries.map(q => `
-                            <span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs">${q}</span>
-                        `).join('')}
-                    </div>
+                    <div id="plannedQueriesList" class="flex flex-wrap gap-2"></div>
                 </div>
-            ` : ''}
-            ${(data.search_log || []).length ? `
-                <div class="mb-4">
+                <div id="searchLogSection" class="mb-4 hidden">
                     <p class="text-sm font-medium text-slate-700 mb-1">Search log</p>
-                    <ul class="text-sm text-slate-600 space-y-1">
-                        ${data.search_log.map(log => `
-                            <li>Round ${log.round}: "${log.query}" → ${log.papers_found} papers</li>
-                        `).join('')}
-                    </ul>
+                    <ul id="searchLogList" class="text-sm text-slate-600 space-y-1"></ul>
                 </div>
-            ` : ''}
-            ${(data.follow_up_queries || []).length ? `
-                <div class="mb-4">
+                <div id="followUpQueriesSection" class="mb-4 hidden">
                     <p class="text-sm font-medium text-slate-700 mb-1">Follow-up queries</p>
-                    <div class="flex flex-wrap gap-2">
-                        ${data.follow_up_queries.map(q => `
-                            <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs">${q}</span>
-                        `).join('')}
-                    </div>
+                    <div id="followUpQueriesList" class="flex flex-wrap gap-2"></div>
                 </div>
-            ` : ''}
-            ${data.synthesis ? `<div class="synthesis-text text-slate-700">${data.synthesis}</div>` : ''}
-        </div>
-        <p class="text-sm text-slate-600 mb-4">${state.currentSearchResults.length} papers found</p>
-        <div class="grid grid-cols-1 gap-4">${papersHtml}</div>
-    `;
+                <div id="synthesisText" class="synthesis-text text-slate-700 whitespace-pre-wrap"></div>
+            </div>
+            <p id="papersCount" class="text-sm text-slate-600 mb-4"></p>
+            <div id="papersGrid" class="grid grid-cols-1 gap-4"></div>
+        `;
+        state.renderedPaperKeys = new Set();
+    }
+
+    const summaryLine = document.getElementById('agentSummaryLine');
+    const status = document.getElementById('agentStatus');
+    const plannedSection = document.getElementById('plannedQueriesSection');
+    const plannedList = document.getElementById('plannedQueriesList');
+    const searchLogSection = document.getElementById('searchLogSection');
+    const searchLogList = document.getElementById('searchLogList');
+    const followUpSection = document.getElementById('followUpQueriesSection');
+    const followUpList = document.getElementById('followUpQueriesList');
+    const synthesisText = document.getElementById('synthesisText');
+    const papersCount = document.getElementById('papersCount');
+    const papersGrid = document.getElementById('papersGrid');
+
+    summaryLine.textContent = `${data.total_papers || 0} unique papers · ${elements.searchInput.value.trim()}`;
+    papersCount.textContent = `${state.currentSearchResults.length} papers found`;
+
+    if (data.statusMessage) {
+        status.className = 'mb-4 flex items-center gap-2 text-sm text-indigo-700';
+        status.innerHTML = `
+            ${state.streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>' : ''}
+            <span>${escapeHtml(data.statusMessage)}</span>
+        `;
+    } else {
+        status.className = 'hidden';
+        status.innerHTML = '';
+    }
+
+    const plannedQueries = data.planned_queries || [];
+    plannedSection.classList.toggle('hidden', plannedQueries.length === 0);
+    plannedList.innerHTML = plannedQueries.map(q => `
+        <span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs">${escapeHtml(q)}</span>
+    `).join('');
+
+    const searchLog = data.search_log || [];
+    searchLogSection.classList.toggle('hidden', searchLog.length === 0);
+    searchLogList.innerHTML = searchLog.map(log => `
+        <li>Round ${log.round}: "${escapeHtml(log.query)}" → ${log.papers_found} papers</li>
+    `).join('');
+
+    const followUpQueries = data.follow_up_queries || [];
+    followUpSection.classList.toggle('hidden', followUpQueries.length === 0);
+    followUpList.innerHTML = followUpQueries.map(q => `
+        <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-700 text-xs">${escapeHtml(q)}</span>
+    `).join('');
+
+    synthesisText.textContent = state.visibleSynthesis || '';
+
+    const paperKeys = new Set(state.currentSearchResults.map(getPaperKey));
+    if (state.renderedPaperKeys.size > paperKeys.size) {
+        papersGrid.innerHTML = '';
+        state.renderedPaperKeys = new Set();
+    }
+
+    state.currentSearchResults.forEach((paper, index) => {
+        const key = getPaperKey(paper);
+        if (state.renderedPaperKeys.has(key)) {
+            return;
+        }
+        papersGrid.insertAdjacentHTML('beforeend', renderPaperCard(paper, index));
+        state.renderedPaperKeys.add(key);
+    });
 }
 
 async function loadLlmStatus() {

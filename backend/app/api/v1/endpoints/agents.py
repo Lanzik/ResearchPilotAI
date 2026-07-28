@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
+
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from app.agents.base import AgentContext
 from app.agents.iterative_research_agent import IterativeResearchAgent
@@ -47,6 +51,7 @@ def run_iterative_research(
             "follow_up_queries": request.follow_up_queries,
             "max_results_per_query": request.max_results_per_query,
             "initial_queries": request.initial_queries,
+            "deep_search": request.deep_search,
         },
     )
     result = agent.run(context)
@@ -59,4 +64,42 @@ def run_iterative_research(
         follow_up_queries=output["follow_up_queries"],
         papers=output["papers"],
         synthesis=output["synthesis"],
+    )
+
+
+def _iterative_research_event_stream(
+    agent: IterativeResearchAgent,
+    context: AgentContext,
+) -> Iterator[str]:
+    for event in agent.run_stream(context):
+        yield f"data: {json.dumps(event)}\n\n"
+
+
+@router.post("/research/iterative/stream")
+def run_iterative_research_stream(
+    request: IterativeResearchRequest,
+    agent: IterativeResearchAgent = Depends(get_iterative_research_agent),
+) -> StreamingResponse:
+    """Agentic search with SSE progress: queries, searches, papers, and synthesis chunks."""
+    if request.sources:
+        agent.discovery = build_discovery_service(request.sources)
+
+    context = AgentContext(
+        query=request.query,
+        data={
+            "max_rounds": request.max_rounds,
+            "follow_up_queries": request.follow_up_queries,
+            "max_results_per_query": request.max_results_per_query,
+            "initial_queries": request.initial_queries,
+            "deep_search": request.deep_search,
+        },
+    )
+    return StreamingResponse(
+        _iterative_research_event_stream(agent, context),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

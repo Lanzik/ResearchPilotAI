@@ -102,6 +102,90 @@ def test_iterative_agent_deduplicates_papers():
     assert result.output["total_papers"] == 3
 
 
+def test_iterative_agent_run_stream_emits_events():
+    mock_discovery = Mock(spec=PaperDiscoveryService)
+    mock_discovery.sources = []
+    mock_discovery.search.side_effect = [
+        [_make_paper("Initial Paper A")],
+        [_make_paper("Initial Paper B")],
+        [_make_paper("Initial Paper C")],
+        [_make_paper("Follow-up Paper 1")],
+        [_make_paper("Follow-up Paper 2")],
+    ]
+
+    agent = IterativeResearchAgent(
+        discovery=mock_discovery,
+        llm=FakeLLM(),
+        max_rounds=2,
+        follow_up_queries=2,
+        max_results_per_query=5,
+        initial_queries=3,
+    )
+    events = list(agent.run_stream(AgentContext(query="machine learning")))
+
+    types = [e["type"] for e in events]
+    assert "planned_queries" in types
+    assert "search" in types
+    assert "paper" in types
+    assert "synthesis_chunk" in types
+    assert types[-1] == "result"
+
+    result = events[-1]["output"]
+    assert result["total_papers"] == 5
+    assert result["synthesis"]
+
+
+def test_iterative_agent_deep_search_uses_abstracts_for_follow_ups():
+    class _CaptureLLM:
+        def __init__(self):
+            self.prompts = []
+
+        def invoke(self, prompt):
+            self.prompts.append(prompt)
+            if "Convert the research question" in prompt:
+                class _Response:
+                    content = '["machine learning"]'
+                return _Response()
+            class _Response:
+                content = '["refined query"]'
+            return _Response()
+
+        def stream(self, prompt):
+            self.prompts.append(prompt)
+            class _Chunk:
+                content = "Synthesis"
+            yield _Chunk()
+
+    mock_discovery = Mock(spec=PaperDiscoveryService)
+    mock_discovery.sources = []
+    mock_discovery.search.return_value = [
+        _make_paper("Paper A"),
+    ]
+
+    llm = _CaptureLLM()
+    agent = IterativeResearchAgent(
+        discovery=mock_discovery,
+        llm=llm,
+        max_rounds=2,
+        follow_up_queries=1,
+        initial_queries=1,
+    )
+
+    agent.run(
+        AgentContext(
+            query="machine learning",
+            data={"deep_search": True},
+        )
+    )
+
+    follow_up_prompt = next(
+        prompt for prompt in llm.prompts if "Suggest 1 concise follow-up search queries" in prompt
+    )
+    assert "Abstract:" in follow_up_prompt
+    assert "Paper A" in follow_up_prompt
+    assert "Abstract" in follow_up_prompt
+
+
 def test_iterative_agent_handles_no_papers():
     mock_discovery = Mock(spec=PaperDiscoveryService)
     mock_discovery.sources = []

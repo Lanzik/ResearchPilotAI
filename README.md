@@ -19,27 +19,40 @@ cd frontend
 python3 -m http.server 3000
 ```
 
-Open `http://localhost:3000` and ask a research question.
+Open [http://localhost:3000](http://localhost:3000) and ask a research question.
 
-## API
+## Documentation
+
+| Doc | Audience | Contents |
+|-----|----------|----------|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Users | UI, rounds, deep search, synthesis |
+| [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents, LLM calls, data flow |
+| [docs/API.md](docs/API.md) | API consumers | Endpoints and schemas |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | Layout, worktrees |
+| [docs/PHASE_2_PAPER_RAG.md](docs/PHASE_2_PAPER_RAG.md) | Next phase | Select papers + RAG chat |
+| [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Quick dev reference |
+
+## API (summary)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/health` | Health check |
-| GET | `/api/v1/agents/status` | LLM status (Ollama model) |
-| POST | `/api/v1/agents/research/iterative` | Agentic search |
+| GET | `/api/v1/agents/status` | LLM status |
+| POST | `/api/v1/agents/research/iterative` | Agentic search (JSON) |
+| POST | `/api/v1/agents/research/iterative/stream` | Agentic search (SSE stream) |
 | GET | `/api/v1/discovery/sources` | List paper sources |
 
-### Example
+### Example (streaming)
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/agents/research/iterative \
+curl -N -X POST http://localhost:8000/api/v1/agents/research/iterative/stream \
   -H "Content-Type: application/json" \
   -d '{
     "query": "How do retrieval-augmented LLMs reduce hallucination?",
     "max_rounds": 2,
     "follow_up_queries": 2,
     "max_results_per_query": 5,
+    "deep_search": true,
     "sources": ["arxiv", "openalex"]
   }'
 ```
@@ -63,4 +76,10 @@ OLLAMA_MODEL="" uv run pytest -v
 
 ## Branch / worktree
 
-This folder is a git worktree on branch `feature/agentic-search`, focused only on agentic search. The full multi-feature prototype lives on `feature/paper-discovery`.
+This folder is a git worktree on branch `feature/agentic-search`.
+
+| Worktree | Branch | Phase |
+|----------|--------|-------|
+| `ResearchPilot-agentic-search` | `feature/agentic-search` | Agentic search (this) |
+| `ResearchPilot-paper-rag` | `feature/paper-rag` | Selected papers + RAG chat |
+| `ResearchPilot-paper-discovery` | `feature/paper-discovery` | Full discovery prototype |

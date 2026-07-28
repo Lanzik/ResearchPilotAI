@@ -72,7 +72,14 @@
                         <span>Follow-ups</span>
                         <input type="number" id="searchFollowUps" value="2" min="0" max="5" class="w-14 px-2 py-1 rounded border border-slate-300 text-center">
                     </label>
+                    <label class="flex items-center gap-2">
+                        <input type="checkbox" id="deepSearch" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                        <span>Deep search</span>
+                    </label>
                 </div>
+                <p class="mt-2 text-xs text-slate-400">
+                    Deep search is slower, but uses paper abstracts for better follow-up refinement.
+                </p>
             </div>
 
             <div class="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-500">

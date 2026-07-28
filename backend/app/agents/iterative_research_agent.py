@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
 from typing import Any
 
 from app.agents.base import AgentContext, AgentResult, BaseAgent
@@ -41,6 +42,20 @@ class IterativeResearchAgent(BaseAgent):
         self.initial_queries = max(1, initial_queries)
 
     def run(self, context: AgentContext) -> AgentResult:
+        result_event: dict[str, Any] | None = None
+        for event in self.run_stream(context):
+            if event["type"] == "result":
+                result_event = event
+        if result_event is None:
+            raise RuntimeError("Agent stream ended without a result event")
+        return AgentResult(
+            agent_name=self.name,
+            output=result_event["output"],
+            metadata=result_event.get("metadata", {}),
+        )
+
+    def run_stream(self, context: AgentContext) -> Iterator[dict[str, Any]]:
+        """Yield progress events, ending with a ``result`` event."""
         query = context.query or context.get("query", "")
         max_rounds = max(1, int(context.get("max_rounds", self.max_rounds)))
         follow_up_queries = max(0, int(context.get("follow_up_queries", self.follow_up_queries)))
@@ -48,91 +63,127 @@ class IterativeResearchAgent(BaseAgent):
             1, int(context.get("max_results_per_query", self.max_results_per_query))
         )
         initial_queries = max(1, int(context.get("initial_queries", self.initial_queries)))
+        deep_search = bool(context.get("deep_search", False))
 
         all_papers: list[Paper] = []
         search_log: list[dict[str, Any]] = []
         used_queries: list[str] = []
 
-        # Round 1: LLM plans search queries from the research question (agentic)
+        yield {"type": "status", "message": "Planning search queries…"}
+
         planned = self._plan_search_queries(query, initial_queries)
+        yield {"type": "planned_queries", "queries": planned}
+
         for planned_query in planned:
             if planned_query in used_queries:
                 continue
             used_queries.append(planned_query)
+            yield {
+                "type": "search_start",
+                "round": 1,
+                "query": planned_query,
+                "planned": True,
+            }
             papers = self._safe_search(planned_query, max_results_per_query)
             all_papers.extend(papers)
-            search_log.append(
-                {
-                    "round": 1,
-                    "query": planned_query,
-                    "papers_found": len(papers),
-                    "planned": True,
-                }
-            )
+            entry = {
+                "round": 1,
+                "query": planned_query,
+                "papers_found": len(papers),
+                "planned": True,
+            }
+            search_log.append(entry)
+            yield {"type": "search", **entry}
+            for paper in papers:
+                yield {"type": "paper", "paper": self._paper_to_dict(paper)}
 
-        # Follow-up rounds driven by the LLM
         for round_num in range(2, max_rounds + 1):
             if follow_up_queries == 0:
                 break
 
+            yield {
+                "type": "status",
+                "message": f"Generating follow-up queries (round {round_num})…",
+            }
             follow_ups = self._generate_follow_up_queries(
-                query, all_papers, follow_up_queries
+                query,
+                all_papers,
+                follow_up_queries,
+                include_abstracts=deep_search,
             )
             follow_ups = follow_ups[:follow_up_queries]
             if not follow_ups:
                 break
 
+            yield {"type": "follow_up_queries", "queries": follow_ups, "round": round_num}
+
             for follow_up in follow_ups:
                 if follow_up in used_queries:
                     continue
                 used_queries.append(follow_up)
+                yield {
+                    "type": "search_start",
+                    "round": round_num,
+                    "query": follow_up,
+                    "planned": False,
+                }
                 papers = self._safe_search(follow_up, max_results_per_query)
                 all_papers.extend(papers)
-                search_log.append(
-                    {
-                        "round": round_num,
-                        "query": follow_up,
-                        "papers_found": len(papers),
-                        "planned": False,
-                    }
-                )
+                entry = {
+                    "round": round_num,
+                    "query": follow_up,
+                    "papers_found": len(papers),
+                    "planned": False,
+                }
+                search_log.append(entry)
+                yield {"type": "search", **entry}
+                for paper in papers:
+                    yield {"type": "paper", "paper": self._paper_to_dict(paper)}
 
         unique_papers = self._deduplicate(all_papers)
         context.add("papers", unique_papers)
 
-        synthesis = self._synthesize(query, unique_papers, search_log)
+        yield {
+            "type": "status",
+            "message": f"Synthesizing {len(unique_papers)} papers…",
+        }
 
-        return AgentResult(
-            agent_name=self.name,
-            output={
-                "query": query,
-                "planned_queries": [q for q in used_queries if q in planned],
-                "total_papers": len(unique_papers),
-                "search_log": search_log,
-                "follow_up_queries": [q for q in used_queries if q not in planned],
-                "papers": [
-                    {
-                        "id": p.id,
-                        "source": p.source.value,
-                        "external_id": p.external_id,
-                        "title": p.title,
-                        "authors": p.authors,
-                        "abstract": p.abstract,
-                        "categories": p.categories,
-                        "published": p.published.isoformat() if p.published else None,
-                        "url": p.url,
-                        "pdf_url": p.pdf_url,
-                        "metadata": p.metadata,
-                    }
-                    for p in unique_papers
-                ],
-                "synthesis": synthesis,
-            },
-            metadata={
-                "rounds": max_rounds,
-                "sources_used": [s.name for s in self.discovery.sources],
-            },
-        )
+        synthesis_parts: list[str] = []
+        for chunk in self._synthesize_stream(query, unique_papers, search_log):
+            synthesis_parts.append(chunk)
+            yield {"type": "synthesis_chunk", "chunk": chunk}
+
+        synthesis = "".join(synthesis_parts)
+        output = {
+            "query": query,
+            "planned_queries": [q for q in used_queries if q in planned],
+            "total_papers": len(unique_papers),
+            "search_log": search_log,
+            "follow_up_queries": [q for q in used_queries if q not in planned],
+            "papers": [self._paper_to_dict(p) for p in unique_papers],
+            "synthesis": synthesis,
+        }
+        metadata = {
+            "rounds": max_rounds,
+            "sources_used": [s.name for s in self.discovery.sources],
+            "deep_search": deep_search,
+        }
+        yield {"type": "result", "output": output, "metadata": metadata}
+
+    def _paper_to_dict(self, paper: Paper) -> dict[str, Any]:
+        return {
+            "id": paper.id,
+            "source": paper.source.value,
+            "external_id": paper.external_id,
+            "title": paper.title,
+            "authors": paper.authors,
+            "abstract": paper.abstract,
+            "categories": paper.categories,
+            "published": paper.published.isoformat() if paper.published else None,
+            "url": paper.url,
+            "pdf_url": paper.pdf_url,
+            "metadata": paper.metadata,
+        }
 
     def _safe_search(self, query: str, max_results: int) -> list[Paper]:
         try:
@@ -177,7 +228,12 @@ class IterativeResearchAgent(BaseAgent):
         return [research_question]
 
     def _generate_follow_up_queries(
-        self, original_query: str, papers: list[Paper], count: int
+        self,
+        original_query: str,
+        papers: list[Paper],
+        count: int,
+        *,
+        include_abstracts: bool = False,
     ) -> list[str]:
         if not papers or count == 0:
             return []
@@ -188,12 +244,25 @@ class IterativeResearchAgent(BaseAgent):
                 f"{original_query} benchmarks",
             ][:count]
 
-        titles = "\n".join(f"- {p.title}" for p in papers[:8])
+        if include_abstracts:
+            paper_context = "\n\n".join(
+                f"- Title: {p.title}\n  Abstract: {p.abstract or 'No abstract available.'}"
+                for p in papers[:8]
+            )
+            context_label = "You found these papers and abstracts"
+            guidance = (
+                "Use both the titles and abstracts to suggest more targeted follow-up queries. "
+            )
+        else:
+            paper_context = "\n".join(f"- {p.title}" for p in papers[:8])
+            context_label = "You found these papers"
+            guidance = "Use the titles to suggest concise follow-up queries. "
+
         prompt = (
             f"You are researching: '{original_query}'.\n\n"
-            f"You found these papers:\n{titles}\n\n"
+            f"{context_label}:\n{paper_context}\n\n"
             f"Suggest {count} concise follow-up search queries that would "
-            "uncover complementary or more recent work. Return only a JSON array of strings, "
+            f"{guidance}uncover complementary or more recent work. Return only a JSON array of strings, "
             'for example: ["query 1", "query 2"].'
         )
 
@@ -234,19 +303,24 @@ class IterativeResearchAgent(BaseAgent):
                 unique.append(paper)
         return unique
 
-    def _synthesize(
+    def _synthesize_stream(
         self, query: str, papers: list[Paper], search_log: list[dict]
-    ) -> str:
+    ) -> Iterator[str]:
         if not papers:
-            return "No papers were found for this query."
+            yield "No papers were found for this query."
+            return
 
         if isinstance(self.llm, FakeLLM):
             rounds = len({entry["round"] for entry in search_log})
             titles = "; ".join(p.title for p in papers[:5])
-            return (
+            text = (
                 f"Iterative search over {rounds} round(s) found {len(papers)} papers "
                 f"related to '{query}'. Top results include: {titles}."
             )
+            chunk_size = max(1, len(text) // 4)
+            for i in range(0, len(text), chunk_size):
+                yield text[i:i + chunk_size]
+            return
 
         paper_texts = []
         for i, paper in enumerate(papers[:10], 1):
@@ -265,8 +339,10 @@ class IterativeResearchAgent(BaseAgent):
         )
 
         try:
-            response = self.llm.invoke(prompt)
-            return response.content if hasattr(response, "content") else str(response)
+            for chunk in self.llm.stream(prompt):
+                content = chunk.content if hasattr(chunk, "content") else str(chunk)
+                if content:
+                    yield content
         except Exception as exc:
             logger.warning("Failed to synthesize: %s", exc)
-            return f"Found {len(papers)} papers but synthesis failed: {exc}"
+            yield f"Found {len(papers)} papers but synthesis failed: {exc}"

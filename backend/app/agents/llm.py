@@ -22,6 +22,12 @@ class FakeLLM:
     def invoke(self, messages: list[BaseMessage] | str, **kwargs) -> BaseMessage:
         return AIMessage(content=self.response)
 
+    def stream(self, messages: list[BaseMessage] | str, **kwargs):
+        content = self.response or "This is a placeholder response from the fake LLM."
+        chunk_size = max(1, len(content) // 4)
+        for i in range(0, len(content), chunk_size):
+            yield AIMessage(content=content[i:i + chunk_size])
+
 
 def get_llm_status() -> dict[str, Any]:
     """Return provider/model info for the configured LLM."""

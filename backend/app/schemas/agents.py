@@ -21,6 +21,10 @@ class IterativeResearchRequest(BaseModel):
         default_factory=list,
         description="Optional source filter (arxiv, semantic_scholar, openalex)",
     )
+    deep_search: bool = Field(
+        False,
+        description="Use abstracts during follow-up query refinement for deeper but slower search",
+    )
 
 
 class IterativeResearchResponse(BaseModel):
