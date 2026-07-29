@@ -10,7 +10,7 @@ from app.api.v1.endpoints.writing import (
     get_writing_agent,
 )
 from app.main import create_app
-from app.services.blueprint_store import PaperBlueprint, SectionBrief
+from app.services.blueprint_store import PaperBlueprint, ReferencePaper, SectionBrief
 from app.services.draft_store import DraftStore
 
 app = create_app()
@@ -30,6 +30,15 @@ SAMPLE_PAPER_BLUEPRINT = PaperBlueprint(
         SectionBrief(name="Introduction", brief="State the problem and gap.", word_target=600),
         SectionBrief(name="Method", brief="Describe the proposed architecture.", word_target=800),
     ],
+    reference_papers=[
+        ReferencePaper(
+            paper_id="openalex:W001",
+            title="Attention Is All You Need",
+            authors=["Jane Researcher"],
+            year=2017,
+            url="https://example.com/attention",
+        )
+    ],
 )
 
 
@@ -42,11 +51,11 @@ class _MockPaperBlueprintStore:
 
 class _MockWritingAgent:
     def draft_section_stream(self, context):
-        yield "First sentence. "
+        yield "First sentence with citation [1]. "
         yield "Second sentence."
 
     def revise_section_stream(self, context):
-        yield "Revised paragraph with "
+        yield "Revised paragraph with citation [1] and "
         yield "better clarity."
 
 
@@ -92,8 +101,9 @@ def test_stream_draft_section():
             body = response.read().decode()
         assert '"type": "chunk"' in body
         assert '"type": "result"' in body
-        assert "First sentence." in body
+        assert "First sentence with citation [1]." in body
         assert "Second sentence." in body
+        assert "Attention Is All You Need" in body
     finally:
         app.dependency_overrides.clear()
 
@@ -141,8 +151,10 @@ def test_revise_section():
         assert response.status_code == 200
         data = response.json()
         assert data["section_name"] == "Introduction"
-        assert data["content"] == "Revised paragraph with better clarity."
+        assert data["content"] == "Revised paragraph with citation [1] and better clarity."
         assert data["version"] == 1
+        assert data["citations"] == ["openalex:W001"]
+        assert data["references"][0]["title"] == "Attention Is All You Need"
     finally:
         app.dependency_overrides.clear()
 

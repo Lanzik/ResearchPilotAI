@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints.blueprints import get_blueprint_store, get_style_blueprint_agent
 from app.main import create_app
-from app.services.blueprint_store import BlueprintStore, StyleBlueprint
+from app.services.blueprint_store import BlueprintStore, ReferencePaper, StyleBlueprint
 
 app = create_app()
 client = TestClient(app)
@@ -42,6 +42,22 @@ SAMPLE_BLUEPRINT = StyleBlueprint(
     citation_style_notes="Extensive related-work; 3–5 baselines compared.",
     sample_phrases=["We propose...", "Our main contribution is..."],
     keywords=["attention", "transformer", "language"],
+    reference_papers=[
+        ReferencePaper(
+            paper_id="openalex:W001",
+            title="Attention Is All You Need",
+            authors=["Jane Researcher"],
+            year=2017,
+            url="https://example.com/attention",
+        ),
+        ReferencePaper(
+            paper_id="openalex:W002",
+            title="BERT: Pre-training Deep Bidirectional Transformers",
+            authors=["Jane Researcher"],
+            year=2019,
+            url="https://example.com/bert",
+        ),
+    ],
     metadata={"paper_count": 2, "llm_used": False},
 )
 
@@ -72,6 +88,16 @@ class _MockAgent:
                     "citation_style_notes": SAMPLE_BLUEPRINT.citation_style_notes,
                     "sample_phrases": SAMPLE_BLUEPRINT.sample_phrases,
                     "keywords": SAMPLE_BLUEPRINT.keywords,
+                    "reference_papers": [
+                        {
+                            "paper_id": paper.paper_id,
+                            "title": paper.title,
+                            "authors": paper.authors,
+                            "year": paper.year,
+                            "url": paper.url,
+                        }
+                        for paper in SAMPLE_BLUEPRINT.reference_papers
+                    ],
                     "metadata": SAMPLE_BLUEPRINT.metadata,
                 },
             },
@@ -124,6 +150,7 @@ def test_create_style_blueprint():
         assert isinstance(data["section_patterns"], list)
         assert data["tone"] != ""
         assert isinstance(data["keywords"], list)
+        assert len(data["reference_papers"]) == 2
     finally:
         app.dependency_overrides.pop(get_style_blueprint_agent, None)
 
@@ -145,6 +172,7 @@ def test_get_style_blueprint():
         assert data["blueprint_id"] == SAMPLE_BLUEPRINT.id
         assert data["author_name"] == "Jane Researcher"
         assert "openalex:W001" in data["paper_ids"]
+        assert data["reference_papers"][0]["title"] == "Attention Is All You Need"
     finally:
         app.dependency_overrides.pop(get_blueprint_store, None)
 
@@ -171,6 +199,7 @@ def test_blueprint_store_crud():
         citation_style_notes="APA, heavy citations",
         sample_phrases=["We show..."],
         keywords=["test"],
+        reference_papers=[ReferencePaper(paper_id="s2:P1", title="Test Paper")],
     )
     created = store.create(bp)
     assert created.id != ""
@@ -211,6 +240,7 @@ def test_style_blueprint_agent_heuristic():
     stored = store.get(result.output["blueprint_id"])
     assert stored is not None
     assert stored.author_id == "openalex:A001"
+    assert len(bp["reference_papers"]) == 2
 
 
 def test_style_blueprint_agent_no_papers():

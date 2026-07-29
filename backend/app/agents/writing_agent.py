@@ -17,8 +17,8 @@ from app.agents.llm import FakeLLM
 from app.services.blueprint_store import (
     PaperBlueprint,
     PaperBlueprintStore,
+    ReferencePaper,
     SectionBrief,
-    StyleBlueprint,
     paper_blueprint_store,
 )
 
@@ -83,6 +83,16 @@ class WritingAgent(BaseAgent):
         author_name: str = context.get("author_name") or ""
         style_blueprint_id: str = context.get("style_blueprint_id") or ""
         style_bp_dict: dict[str, Any] = context.get("style_blueprint") or {}
+        reference_papers = [
+            ReferencePaper(
+                paper_id=paper.get("paper_id", ""),
+                title=paper.get("title", ""),
+                authors=paper.get("authors") or [],
+                year=paper.get("year"),
+                url=paper.get("url"),
+            )
+            for paper in (context.get("reference_papers") or style_bp_dict.get("reference_papers") or [])
+        ]
 
         sections = self._outline(
             topic=topic,
@@ -100,6 +110,7 @@ class WritingAgent(BaseAgent):
                 claims=claims,
                 target_venue=target_venue,
                 sections=sections,
+                reference_papers=reference_papers,
                 metadata={
                     "llm_used": not isinstance(self.llm, FakeLLM),
                     "section_count": len(sections),
@@ -129,6 +140,7 @@ class WritingAgent(BaseAgent):
         style_bp: dict[str, Any] = context.get("style_blueprint") or {}
         claims: list[str] = context.get("claims") or []
         existing_text: str = context.get("existing_text") or ""
+        references: list[dict[str, Any]] = context.get("reference_papers") or []
 
         if isinstance(self.llm, FakeLLM):
             text = self._heuristic_draft(
@@ -138,6 +150,7 @@ class WritingAgent(BaseAgent):
                 claims=claims,
                 style_bp=style_bp,
                 existing_text=existing_text,
+                references=references,
             )
             yield from _chunk_text(text)
             return
@@ -149,6 +162,7 @@ class WritingAgent(BaseAgent):
             claims=claims,
             style_bp=style_bp,
             existing_text=existing_text,
+            references=references,
         )
         try:
             for chunk in self.llm.stream(prompt):
@@ -166,6 +180,7 @@ class WritingAgent(BaseAgent):
             claims=claims,
             style_bp=style_bp,
             existing_text=existing_text,
+            references=references,
         )
         yield from _chunk_text(text)
 
@@ -175,6 +190,7 @@ class WritingAgent(BaseAgent):
         feedback: str = context.get("feedback") or ""
         topic: str = context.get("topic") or context.query or ""
         style_bp: dict[str, Any] = context.get("style_blueprint") or {}
+        references: list[dict[str, Any]] = context.get("reference_papers") or []
 
         if not section_name.strip():
             raise ValueError("'section_name' is required to revise a section.")
@@ -184,7 +200,7 @@ class WritingAgent(BaseAgent):
             raise ValueError("'feedback' is required to revise a section.")
 
         if isinstance(self.llm, FakeLLM):
-            text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp)
+            text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp, references)
             yield from _chunk_text(text)
             return
 
@@ -194,6 +210,7 @@ class WritingAgent(BaseAgent):
             feedback=feedback,
             topic=topic,
             style_bp=style_bp,
+            references=references,
         )
         try:
             for chunk in self.llm.stream(prompt):
@@ -204,7 +221,7 @@ class WritingAgent(BaseAgent):
         except Exception as exc:
             logger.warning("LLM revision failed; using heuristic fallback: %s", exc)
 
-        text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp)
+        text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp, references)
         yield from _chunk_text(text)
 
     # ------------------------------------------------------------------ #
@@ -241,6 +258,7 @@ class WritingAgent(BaseAgent):
         claims: list[str],
         style_bp: dict[str, Any],
         existing_text: str,
+        references: list[dict[str, Any]],
     ) -> str:
         claims_block = "\n".join(f"- {c}" for c in claims) if claims else "- No explicit claims provided"
         style_block = (
@@ -250,6 +268,13 @@ class WritingAgent(BaseAgent):
             if style_bp
             else ""
         )
+        references_block = ""
+        if references:
+            references_block = "Allowed references:\n" + "\n".join(
+                f"[{idx + 1}] {paper.get('authors', ['Unknown'])[0]} et al. "
+                f"\"{paper.get('title', 'Untitled')}\" ({paper.get('year') or 'n.d.'})"
+                for idx, paper in enumerate(references[:10])
+            ) + "\n\n"
         existing_block = f"\nExisting text to continue from:\n{existing_text}\n" if existing_text else ""
         return (
             "You are drafting one section of an academic paper.\n"
@@ -258,8 +283,10 @@ class WritingAgent(BaseAgent):
             f"Section brief: {section_brief}\n"
             f"Claims:\n{claims_block}\n"
             f"{style_block}"
+            f"{references_block}"
             f"{existing_block}\n"
-            "Write a polished section draft in plain text only. Keep it coherent, specific, and aligned with the section brief."
+            "Write a polished section draft in plain text only. Keep it coherent, specific, and aligned with the section brief. "
+            "Use inline numeric citation markers like [1], [2] only from the allowed references."
         )
 
     @staticmethod
@@ -269,16 +296,24 @@ class WritingAgent(BaseAgent):
         feedback: str,
         topic: str,
         style_bp: dict[str, Any],
+        references: list[dict[str, Any]],
     ) -> str:
         style_block = f"Tone: {style_bp.get('tone', '')}\n" if style_bp else ""
+        references_block = ""
+        if references:
+            references_block = "Allowed references:\n" + "\n".join(
+                f"[{idx + 1}] {paper.get('title', 'Untitled')}"
+                for idx, paper in enumerate(references[:10])
+            ) + "\n"
         return (
             "You are revising an academic paper section.\n"
             f"Topic: {topic}\n"
             f"Section: {section_name}\n"
             f"{style_block}"
+            f"{references_block}"
             f"Current draft:\n{draft_text}\n\n"
             f"Revision feedback:\n{feedback}\n\n"
-            "Return the improved section in plain text only."
+            "Return the improved section in plain text only. Preserve valid inline citations such as [1], [2] and only cite from the allowed references."
         )
 
     @staticmethod
@@ -382,12 +417,17 @@ class WritingAgent(BaseAgent):
         claims: list[str],
         style_bp: dict[str, Any],
         existing_text: str = "",
+        references: list[dict[str, Any]] | None = None,
     ) -> str:
         tone = style_bp.get("tone", "formal and evidence-driven")
         sample_phrase = (style_bp.get("sample_phrases") or ["We propose"])[0]
         claim_sentence = ""
         if claims:
             claim_sentence = " Key contributions include " + "; ".join(claims[:3]) + "."
+        citation_hint = ""
+        if references:
+            cited_numbers = ", ".join(f"[{idx + 1}]" for idx, _ in enumerate(references[:2]))
+            citation_hint = f" This section should ground its claims in prior work {cited_numbers}."
 
         lead = existing_text.strip()
         if lead:
@@ -396,7 +436,7 @@ class WritingAgent(BaseAgent):
         return (
             f"{lead}{sample_phrase} a study on {topic}. "
             f"This {section_name.lower()} focuses on {section_brief or f'the main ideas behind {topic}'}. "
-            f"The writing should remain {tone}.{claim_sentence} "
+            f"The writing should remain {tone}.{claim_sentence}{citation_hint} "
             f"It should connect the problem motivation, the methodological choices, and the expected empirical evidence in a clear research narrative."
         )
 
@@ -407,12 +447,16 @@ class WritingAgent(BaseAgent):
         feedback: str,
         topic: str,
         style_bp: dict[str, Any],
+        references: list[dict[str, Any]] | None = None,
     ) -> str:
         tone = style_bp.get("tone", "formal and clear")
+        citation_hint = ""
+        if references:
+            citation_hint = " Preserve the inline citation markers already present and add new ones only when supported by the allowed references."
         return (
             f"{draft_text.strip()}\n\n"
             f"[Revision applied for {section_name} in '{topic}': {feedback}. "
-            f"The updated wording should remain {tone} while improving clarity, specificity, and argumentative flow.]"
+            f"The updated wording should remain {tone} while improving clarity, specificity, and argumentative flow.{citation_hint}]"
         )
 
 
@@ -457,6 +501,16 @@ def _paper_bp_to_dict(bp: PaperBlueprint) -> dict[str, Any]:
         "sections": [
             {"name": s.name, "brief": s.brief, "word_target": s.word_target}
             for s in bp.sections
+        ],
+        "reference_papers": [
+            {
+                "paper_id": paper.paper_id,
+                "title": paper.title,
+                "authors": paper.authors,
+                "year": paper.year,
+                "url": paper.url,
+            }
+            for paper in bp.reference_papers
         ],
         "metadata": bp.metadata,
     }

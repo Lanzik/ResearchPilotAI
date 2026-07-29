@@ -36,6 +36,7 @@ const elements = {
     blueprintAuthorInput: document.getElementById('blueprintAuthorInput'),
     blueprintBtn: document.getElementById('blueprintBtn'),
     blueprintCorpusSummary: document.getElementById('blueprintCorpusSummary'),
+    referenceSetSummary: document.getElementById('referenceSetSummary'),
     blueprintOutput: document.getElementById('blueprintOutput'),
     paperTopicInput: document.getElementById('paperTopicInput'),
     paperVenueInput: document.getElementById('paperVenueInput'),
@@ -49,6 +50,8 @@ const elements = {
     reviseSectionBtn: document.getElementById('reviseSectionBtn'),
     draftEditor: document.getElementById('draftEditor'),
     draftFeedbackInput: document.getElementById('draftFeedbackInput'),
+    draftCitationsSummary: document.getElementById('draftCitationsSummary'),
+    draftReferencesPanel: document.getElementById('draftReferencesPanel'),
     sidebarNavButtons: document.querySelectorAll('.sidebar-nav-btn'),
     featureToggles: document.querySelectorAll('.feature-toggle'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
@@ -354,6 +357,26 @@ function updateBlueprintCorpusSummary() {
     `;
 }
 
+function renderReferenceSetSummary(referencePapers = []) {
+    if (!elements.referenceSetSummary) return;
+    if (!referencePapers.length) {
+        elements.referenceSetSummary.innerHTML = '<p class="text-xs text-slate-500">No reference set has been attached yet.</p>';
+        return;
+    }
+    elements.referenceSetSummary.innerHTML = `
+        <div class="rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2">
+            <p class="text-sm font-medium text-indigo-900 mb-1">Reference set</p>
+            <p class="text-xs text-indigo-700 mb-2">${referencePapers.length} papers are available to the writer agent for citation.</p>
+            <div class="flex flex-wrap gap-1.5">
+                ${referencePapers.slice(0, 8).map((paper, index) => `
+                    <span class="px-2 py-1 rounded-md bg-white border border-indigo-100 text-slate-700 text-xs">[${index + 1}] ${escapeHtml(truncate(paper.title, 48))}</span>
+                `).join('')}
+                ${referencePapers.length > 8 ? `<span class="text-xs text-indigo-700">+${referencePapers.length - 8} more</span>` : ''}
+            </div>
+        </div>
+    `;
+}
+
 function renderBlueprintOutput(data) {
     const blueprint = data?.blueprint || data || {};
     const sectionList = (blueprint.section_patterns || blueprint.section_blueprint || [])
@@ -430,6 +453,7 @@ async function createAuthorBlueprint(authorName) {
         const data = await response.json();
         state.styleBlueprint = data;
         renderBlueprintOutput(data);
+        renderReferenceSetSummary(data.reference_papers || []);
     } catch (err) {
         elements.blueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p>`;
     } finally {
@@ -449,6 +473,7 @@ function getSelectedStyleBlueprintPayload() {
         citation_style_notes: state.styleBlueprint.citation_style_notes || '',
         sample_phrases: state.styleBlueprint.sample_phrases || [],
         keywords: state.styleBlueprint.keywords || [],
+        reference_papers: state.styleBlueprint.reference_papers || [],
     };
 }
 
@@ -472,6 +497,7 @@ async function createPaperBlueprint() {
                 topic,
                 claims,
                 target_venue: elements.paperVenueInput?.value.trim() || '',
+                reference_papers: state.styleBlueprint?.reference_papers || [],
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -491,6 +517,7 @@ function renderPaperBlueprint() {
         <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
             <p class="text-sm font-semibold text-slate-900 mb-2">${escapeHtml(blueprint.topic)}</p>
             <p class="text-xs text-slate-500 mb-3">${escapeHtml(blueprint.target_venue || 'No venue specified')} · ${blueprint.sections.length} sections</p>
+            <p class="text-xs text-slate-500 mb-3">${(blueprint.reference_papers || []).length} reference papers attached to this draft</p>
             <div class="space-y-2">
                 ${blueprint.sections.map(section => `
                     <div class="rounded-lg border border-slate-200 bg-white p-3">
@@ -512,6 +539,7 @@ function renderPaperBlueprint() {
     }
     elements.draftStudio?.classList.remove('hidden');
     updateDraftSectionDetails();
+    renderReferenceSetSummary(blueprint.reference_papers || []);
 }
 
 function updateDraftSectionDetails() {
@@ -547,6 +575,7 @@ async function streamSectionDraft() {
             section_name: sectionName,
             content: elements.draftEditor.value,
         };
+        renderDraftReferencesFromEditor();
     } catch (err) {
         elements.draftEditor.value = err.message || 'Draft generation failed.';
     } finally {
@@ -575,11 +604,55 @@ async function reviseCurrentDraft() {
         const data = await response.json();
         elements.draftEditor.value = data.content || '';
         state.latestDraft = data;
+        renderDraftReferences(data);
     } catch (err) {
         elements.draftEditor.value = err.message || 'Revision failed.';
     } finally {
         setLoading(elements.reviseSectionBtn, false);
     }
+}
+
+function renderDraftReferencesFromEditor() {
+    if (!state.paperBlueprint || !elements.draftEditor) return;
+    const references = state.paperBlueprint.reference_papers || [];
+    const citedNumbers = Array.from(
+        new Set(
+            (elements.draftEditor.value.match(/\[(\d+)\]/g) || [])
+                .map(item => parseInt(item.replace(/\[|\]/g, ''), 10))
+                .filter(Number.isFinite)
+        )
+    ).sort((a, b) => a - b);
+    const citedReferences = citedNumbers.map(number => references[number - 1]).filter(Boolean);
+    renderDraftReferences({
+        citations: citedReferences.map(ref => ref.paper_id),
+        references: citedReferences,
+    });
+}
+
+function renderDraftReferences(draft) {
+    const references = draft?.references || [];
+    if (elements.draftCitationsSummary) {
+        elements.draftCitationsSummary.textContent = references.length
+            ? `${references.length} references cited in this section`
+            : 'No inline citations detected yet';
+    }
+    if (!elements.draftReferencesPanel) return;
+    if (!references.length) {
+        elements.draftReferencesPanel.innerHTML = '<p class="text-slate-500">References used in the current draft will appear here.</p>';
+        return;
+    }
+    elements.draftReferencesPanel.innerHTML = `
+        <p class="text-sm font-semibold text-slate-900 mb-2">References</p>
+        <div class="space-y-2">
+            ${references.map((paper, index) => `
+                <div class="rounded-lg border border-slate-200 bg-white p-3">
+                    <p class="text-sm font-medium text-slate-900">[${index + 1}] ${escapeHtml(paper.title || 'Untitled')}</p>
+                    <p class="text-xs text-slate-500">${escapeHtml((paper.authors || []).join(', ') || 'Unknown authors')} · ${paper.year || 'n.d.'}</p>
+                    ${paper.url ? `<a href="${paper.url}" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 hover:text-indigo-700">Open source</a>` : ''}
+                </div>
+            `).join('')}
+        </div>
+    `;
 }
 
 function bindSidebarUX() {

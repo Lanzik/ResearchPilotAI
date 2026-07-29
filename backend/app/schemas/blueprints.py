@@ -15,6 +15,14 @@ class PaperInput(BaseModel):
     url: str | None = None
 
 
+class ReferencePaperSchema(BaseModel):
+    paper_id: str
+    title: str
+    authors: list[str] = []
+    year: int | None = None
+    url: str | None = None
+
+
 class StyleBlueprintCreate(BaseModel):
     author_id: str = Field("", description="Canonical author id, e.g. 'openalex:A123'")
     author_name: str = Field(..., min_length=1, description="Human-readable author name")
@@ -37,6 +45,10 @@ class PaperBlueprintCreate(BaseModel):
     topic: str = Field(..., min_length=3, description="Paper topic or research question")
     claims: list[str] = Field(default_factory=list, description="Key claims or contributions")
     target_venue: str = Field("", description="Target conference or journal (optional)")
+    reference_papers: list[ReferencePaperSchema] = Field(
+        default_factory=list,
+        description="Allowed references for drafting this paper",
+    )
 
 
 class PaperBlueprintResponse(BaseModel):
@@ -47,6 +59,7 @@ class PaperBlueprintResponse(BaseModel):
     claims: list[str]
     target_venue: str
     sections: list[SectionBriefSchema]
+    reference_papers: list[ReferencePaperSchema] = []
     metadata: dict = {}
 
 
@@ -69,6 +82,8 @@ class DraftResponse(BaseModel):
     section_name: str
     content: str
     version: int
+    citations: list[str] = []
+    references: list[ReferencePaperSchema] = []
     metadata: dict = {}
 
 
@@ -83,4 +98,5 @@ class StyleBlueprintResponse(BaseModel):
     citation_style_notes: str
     sample_phrases: list[str]
     keywords: list[str]
+    reference_papers: list[ReferencePaperSchema] = []
     metadata: dict = {}

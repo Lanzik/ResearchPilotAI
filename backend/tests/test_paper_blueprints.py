@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints.blueprints import get_paper_blueprint_store, get_writing_agent
 from app.main import create_app
-from app.services.blueprint_store import PaperBlueprint, PaperBlueprintStore, SectionBrief
+from app.services.blueprint_store import PaperBlueprint, PaperBlueprintStore, ReferencePaper, SectionBrief
 
 app = create_app()
 client = TestClient(app)
@@ -22,6 +22,15 @@ SAMPLE_STYLE_BLUEPRINT = {
     "citation_style_notes": "Extensive related-work section.",
     "sample_phrases": ["We propose...", "Our method achieves..."],
     "keywords": ["attention", "transformer"],
+    "reference_papers": [
+        {
+            "paper_id": "openalex:W001",
+            "title": "Attention Is All You Need",
+            "authors": ["Jane Researcher"],
+            "year": 2017,
+            "url": "https://example.com/attention",
+        }
+    ],
 }
 
 SAMPLE_SECTIONS = [
@@ -42,6 +51,15 @@ SAMPLE_PAPER_BLUEPRINT = PaperBlueprint(
     claims=["Linear time complexity", "State-of-the-art on LongBench"],
     target_venue="NeurIPS",
     sections=SAMPLE_SECTIONS,
+    reference_papers=[
+        ReferencePaper(
+            paper_id="openalex:W001",
+            title="Attention Is All You Need",
+            authors=["Jane Researcher"],
+            year=2017,
+            url="https://example.com/attention",
+        )
+    ],
     metadata={"llm_used": False, "section_count": 5},
 )
 
@@ -105,6 +123,7 @@ def test_create_paper_blueprint():
         assert isinstance(data["sections"], list)
         assert len(data["sections"]) > 0
         assert all("name" in s and "brief" in s for s in data["sections"])
+        assert data["reference_papers"][0]["paper_id"] == "openalex:W001"
     finally:
         app.dependency_overrides.pop(get_writing_agent, None)
 
@@ -128,6 +147,7 @@ def test_get_paper_blueprint():
         assert data["target_venue"] == "NeurIPS"
         assert len(data["sections"]) == 5
         assert data["sections"][0]["name"] == "Abstract"
+        assert data["reference_papers"][0]["title"] == "Attention Is All You Need"
     finally:
         app.dependency_overrides.pop(get_paper_blueprint_store, None)
 
@@ -155,6 +175,7 @@ def test_paper_blueprint_store_crud():
         claims=["Claim 1"],
         target_venue="ICML",
         sections=[SectionBrief(name="Intro", brief="Introduce.", word_target=500)],
+        reference_papers=[ReferencePaper(paper_id="s2:P1", title="Ref Paper")],
     )
     created = store.create(bp)
     assert created.id != ""
@@ -180,6 +201,7 @@ def test_writing_agent_heuristic_no_style_blueprint():
     assert bp["topic"] == "Efficient attention mechanisms"
     assert isinstance(bp["sections"], list) and len(bp["sections"]) >= 5
     assert all("name" in s and "brief" in s for s in bp["sections"])
+    assert bp["reference_papers"] == []
 
 
 def test_writing_agent_heuristic_with_style_blueprint():
@@ -204,6 +226,7 @@ def test_writing_agent_heuristic_with_style_blueprint():
     # Blueprint pattern → should include Abstract and Introduction
     assert "Abstract" in section_names
     assert "Introduction" in section_names
+    assert bp["reference_papers"][0]["paper_id"] == "openalex:W001"
 
 
 def test_writing_agent_missing_topic():

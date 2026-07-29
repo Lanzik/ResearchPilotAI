@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -35,6 +36,8 @@ def _draft_to_response(draft: SectionDraft) -> DraftResponse:
         section_name=draft.section_name,
         content=draft.content,
         version=draft.version,
+        citations=draft.citations,
+        references=draft.references,
         metadata=draft.metadata,
     )
 
@@ -56,8 +59,32 @@ def _build_context(paper_bp, section_name: str, existing_text: str = "") -> Agen
             "section_name": section.name,
             "section_brief": section.brief,
             "existing_text": existing_text,
+            "reference_papers": [_reference_to_dict(paper) for paper in paper_bp.reference_papers],
         },
     )
+
+
+def _reference_to_dict(reference) -> dict:
+    return {
+        "paper_id": reference.paper_id,
+        "title": reference.title,
+        "authors": reference.authors,
+        "year": reference.year,
+        "url": reference.url,
+    }
+
+
+def _extract_citations(content: str, references: list[dict]) -> tuple[list[str], list[dict]]:
+    numbers = sorted({int(match) for match in re.findall(r"\[(\d+)\]", content) if match.isdigit()})
+    cited_ids: list[str] = []
+    cited_refs: list[dict] = []
+    for number in numbers:
+        index = number - 1
+        if 0 <= index < len(references):
+            reference = references[index]
+            cited_ids.append(reference.get("paper_id", ""))
+            cited_refs.append(reference)
+    return cited_ids, cited_refs
 
 
 def _stream_draft_response(
@@ -103,12 +130,16 @@ def draft_section_stream(
     context = _build_context(paper_bp, request.section_name, existing_text=request.existing_text)
 
     def _save(content: str) -> SectionDraft:
+        references = [_reference_to_dict(reference) for reference in paper_bp.reference_papers]
+        citations, cited_references = _extract_citations(content, references)
         return store.save(
             SectionDraft(
                 id="",
                 paper_blueprint_id=paper_bp.id,
                 section_name=request.section_name,
                 content=content,
+                citations=citations,
+                references=cited_references,
                 metadata={"mode": "draft"},
             )
         )
@@ -144,15 +175,20 @@ def revise_section(
             "draft_text": request.draft_text,
             "feedback": request.feedback,
             "style_blueprint_id": paper_bp.style_blueprint_id,
+            "reference_papers": [_reference_to_dict(paper) for paper in paper_bp.reference_papers],
         },
     )
     revised = "".join(agent.revise_section_stream(context))
+    references = [_reference_to_dict(reference) for reference in paper_bp.reference_papers]
+    citations, cited_references = _extract_citations(revised, references)
     draft = store.save(
         SectionDraft(
             id="",
             paper_blueprint_id=paper_bp.id,
             section_name=request.section_name,
             content=revised,
+            citations=citations,
+            references=cited_references,
             metadata={"mode": "revision", "feedback": request.feedback},
         )
     )

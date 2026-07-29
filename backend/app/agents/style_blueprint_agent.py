@@ -8,7 +8,12 @@ from typing import Any
 
 from app.agents.base import AgentContext, AgentResult, BaseAgent
 from app.agents.llm import FakeLLM
-from app.services.blueprint_store import BlueprintStore, StyleBlueprint, blueprint_store
+from app.services.blueprint_store import (
+    BlueprintStore,
+    ReferencePaper,
+    StyleBlueprint,
+    blueprint_store,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +55,16 @@ class StyleBlueprintAgent(BaseAgent):
             raise ValueError("At least one paper is required to build a style blueprint.")
 
         paper_ids = [p.get("paper_id") or p.get("id") or f"unknown:{i}" for i, p in enumerate(papers)]
+        reference_papers = [
+            ReferencePaper(
+                paper_id=p.get("paper_id") or p.get("id") or f"unknown:{i}",
+                title=p.get("title", ""),
+                authors=p.get("authors") or [],
+                year=p.get("year"),
+                url=p.get("url"),
+            )
+            for i, p in enumerate(papers)
+        ]
 
         analysis = self._analyse(author_name=author_name, papers=papers)
 
@@ -65,6 +80,7 @@ class StyleBlueprintAgent(BaseAgent):
                 citation_style_notes=analysis["citation_style_notes"],
                 sample_phrases=analysis["sample_phrases"],
                 keywords=analysis["keywords"],
+                reference_papers=reference_papers,
                 metadata={"paper_count": len(papers), "llm_used": not isinstance(self.llm, FakeLLM)},
             )
         )
@@ -186,6 +202,16 @@ class StyleBlueprintAgent(BaseAgent):
             "citation_style_notes": bp.citation_style_notes,
             "sample_phrases": bp.sample_phrases,
             "keywords": bp.keywords,
+            "reference_papers": [
+                {
+                    "paper_id": paper.paper_id,
+                    "title": paper.title,
+                    "authors": paper.authors,
+                    "year": paper.year,
+                    "url": paper.url,
+                }
+                for paper in bp.reference_papers
+            ],
             "metadata": bp.metadata,
         }
 

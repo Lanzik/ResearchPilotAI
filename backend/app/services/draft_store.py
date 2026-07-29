@@ -12,6 +12,8 @@ class SectionDraft:
     section_name: str
     content: str
     version: int = 1
+    citations: list[str] = field(default_factory=list)
+    references: list[dict[str, Any]] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict, repr=False)
 
 

@@ -16,6 +16,7 @@ from app.schemas.blueprints import (
 from app.services.blueprint_store import (
     BlueprintStore,
     PaperBlueprintStore,
+    ReferencePaper,
     blueprint_store,
     paper_blueprint_store,
 )
@@ -71,6 +72,7 @@ def create_style_blueprint(
         citation_style_notes=bp["citation_style_notes"],
         sample_phrases=bp["sample_phrases"],
         keywords=bp["keywords"],
+        reference_papers=bp.get("reference_papers", []),
         metadata=bp.get("metadata", {}),
     )
 
@@ -95,6 +97,16 @@ def get_style_blueprint(
         citation_style_notes=bp.citation_style_notes,
         sample_phrases=bp.sample_phrases,
         keywords=bp.keywords,
+        reference_papers=[
+            {
+                "paper_id": paper.paper_id,
+                "title": paper.title,
+                "authors": paper.authors,
+                "year": paper.year,
+                "url": paper.url,
+            }
+            for paper in bp.reference_papers
+        ],
         metadata=bp.metadata,
     )
 
@@ -118,6 +130,7 @@ def create_paper_blueprint(
             "author_name": request.author_name,
             "style_blueprint_id": request.style_blueprint_id,
             "style_blueprint": request.style_blueprint,
+            "reference_papers": [paper.model_dump() for paper in request.reference_papers],
         },
     )
     result = agent.run(context)
@@ -130,6 +143,7 @@ def create_paper_blueprint(
         claims=bp["claims"],
         target_venue=bp["target_venue"],
         sections=[SectionBriefSchema(**s) for s in bp["sections"]],
+        reference_papers=bp.get("reference_papers", []),
         metadata=bp.get("metadata", {}),
     )
 
@@ -153,6 +167,16 @@ def get_paper_blueprint(
         sections=[
             SectionBriefSchema(name=s.name, brief=s.brief, word_target=s.word_target)
             for s in bp.sections
+        ],
+        reference_papers=[
+            {
+                "paper_id": paper.paper_id,
+                "title": paper.title,
+                "authors": paper.authors,
+                "year": paper.year,
+                "url": paper.url,
+            }
+            for paper in bp.reference_papers
         ],
         metadata=bp.metadata,
     )

@@ -13,6 +13,15 @@ class SectionBrief:
 
 
 @dataclass
+class ReferencePaper:
+    paper_id: str
+    title: str
+    authors: list[str] = field(default_factory=list)
+    year: int | None = None
+    url: str | None = None
+
+
+@dataclass
 class PaperBlueprint:
     id: str
     style_blueprint_id: str
@@ -21,6 +30,7 @@ class PaperBlueprint:
     claims: list[str]
     target_venue: str
     sections: list[SectionBrief]
+    reference_papers: list[ReferencePaper] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
@@ -36,6 +46,7 @@ class StyleBlueprint:
     citation_style_notes: str
     sample_phrases: list[str]
     keywords: list[str] = field(default_factory=list)
+    reference_papers: list[ReferencePaper] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
