@@ -137,11 +137,13 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 - [x] Pydantic schemas: `PaperBlueprintCreate`, `PaperBlueprintResponse`, `SectionBriefSchema` (`app/schemas/blueprints.py`)
 - [x] 9 tests — API create/get/404, store CRUD, agent heuristic with/without style blueprint, missing topic error, store persistence; 29 total tests pass (`tests/test_paper_blueprints.py`)
 
-### Phase 3.4 — Guided drafting
+### Phase 3.4 — Guided drafting ✅
 
-- [ ] Section streaming drafts grounded in blueprint + corpus context
-- [ ] `POST /writing/draft/stream`, revision endpoint
-- [ ] `DraftStore`
+- [x] Section streaming drafts grounded in paper blueprint context via `WritingAgent.draft_section_stream()` with LLM + heuristic fallback (`app/agents/writing_agent.py`)
+- [x] `POST /writing/draft/stream` SSE endpoint and `POST /writing/revise` revision endpoint (`app/api/v1/endpoints/writing.py`)
+- [x] In-memory `DraftStore` with latest-version tracking per paper blueprint + section (`app/services/draft_store.py`)
+- [x] Draft/revision schemas: `DraftRequest`, `ReviseRequest`, `DraftResponse` (`app/schemas/blueprints.py`)
+- [x] 6 writing tests — stream, revise, 404 cases, and versioning; 35 total tests pass (`tests/test_writing.py`)
 
 ### Phase 3.5 — Frontend
 

@@ -50,6 +50,28 @@ class PaperBlueprintResponse(BaseModel):
     metadata: dict = {}
 
 
+class DraftRequest(BaseModel):
+    paper_blueprint_id: str = Field(..., min_length=1, description="Paper blueprint UUID")
+    section_name: str = Field(..., min_length=1, description="Section to draft")
+    existing_text: str = Field("", description="Existing text to continue or replace")
+
+
+class ReviseRequest(BaseModel):
+    paper_blueprint_id: str = Field(..., min_length=1, description="Paper blueprint UUID")
+    section_name: str = Field(..., min_length=1, description="Section to revise")
+    draft_text: str = Field(..., min_length=1, description="Current draft text")
+    feedback: str = Field(..., min_length=1, description="Revision instructions")
+
+
+class DraftResponse(BaseModel):
+    draft_id: str
+    paper_blueprint_id: str
+    section_name: str
+    content: str
+    version: int
+    metadata: dict = {}
+
+
 class StyleBlueprintResponse(BaseModel):
     blueprint_id: str
     author_id: str

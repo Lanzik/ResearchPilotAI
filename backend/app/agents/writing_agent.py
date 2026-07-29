@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-"""WritingAgent — Phase 3.3 outline mode.
+"""WritingAgent — Phase 3.3/3.4 writing support.
 
-Given a topic, optional claims, and a StyleBlueprint, produces a PaperBlueprint:
-a structured list of SectionBrief objects that describes what each section should say.
+Given a topic, optional claims, and a StyleBlueprint, produces a PaperBlueprint.
+Also supports section drafting and revision for guided writing.
 """
 
 import json
 import logging
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 from app.agents.base import AgentContext, AgentResult, BaseAgent
@@ -115,6 +116,97 @@ class WritingAgent(BaseAgent):
             metadata={"section_count": len(sections)},
         )
 
+    def draft_section_stream(self, context: AgentContext) -> Iterator[str]:
+        section_name: str = context.get("section_name") or ""
+        if not section_name.strip():
+            raise ValueError("'section_name' is required to draft a section.")
+
+        topic: str = context.get("topic") or context.query or ""
+        if not topic.strip():
+            raise ValueError("'topic' is required to draft a section.")
+
+        section_brief: str = context.get("section_brief") or ""
+        style_bp: dict[str, Any] = context.get("style_blueprint") or {}
+        claims: list[str] = context.get("claims") or []
+        existing_text: str = context.get("existing_text") or ""
+
+        if isinstance(self.llm, FakeLLM):
+            text = self._heuristic_draft(
+                topic=topic,
+                section_name=section_name,
+                section_brief=section_brief,
+                claims=claims,
+                style_bp=style_bp,
+                existing_text=existing_text,
+            )
+            yield from _chunk_text(text)
+            return
+
+        prompt = self._build_section_draft_prompt(
+            topic=topic,
+            section_name=section_name,
+            section_brief=section_brief,
+            claims=claims,
+            style_bp=style_bp,
+            existing_text=existing_text,
+        )
+        try:
+            for chunk in self.llm.stream(prompt):
+                content = chunk.content if hasattr(chunk, "content") else str(chunk)
+                if content:
+                    yield content
+            return
+        except Exception as exc:
+            logger.warning("LLM section drafting failed; using heuristic fallback: %s", exc)
+
+        text = self._heuristic_draft(
+            topic=topic,
+            section_name=section_name,
+            section_brief=section_brief,
+            claims=claims,
+            style_bp=style_bp,
+            existing_text=existing_text,
+        )
+        yield from _chunk_text(text)
+
+    def revise_section_stream(self, context: AgentContext) -> Iterator[str]:
+        section_name: str = context.get("section_name") or ""
+        draft_text: str = context.get("draft_text") or ""
+        feedback: str = context.get("feedback") or ""
+        topic: str = context.get("topic") or context.query or ""
+        style_bp: dict[str, Any] = context.get("style_blueprint") or {}
+
+        if not section_name.strip():
+            raise ValueError("'section_name' is required to revise a section.")
+        if not draft_text.strip():
+            raise ValueError("'draft_text' is required to revise a section.")
+        if not feedback.strip():
+            raise ValueError("'feedback' is required to revise a section.")
+
+        if isinstance(self.llm, FakeLLM):
+            text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp)
+            yield from _chunk_text(text)
+            return
+
+        prompt = self._build_revision_prompt(
+            section_name=section_name,
+            draft_text=draft_text,
+            feedback=feedback,
+            topic=topic,
+            style_bp=style_bp,
+        )
+        try:
+            for chunk in self.llm.stream(prompt):
+                content = chunk.content if hasattr(chunk, "content") else str(chunk)
+                if content:
+                    yield content
+            return
+        except Exception as exc:
+            logger.warning("LLM revision failed; using heuristic fallback: %s", exc)
+
+        text = self._heuristic_revision(section_name, draft_text, feedback, topic, style_bp)
+        yield from _chunk_text(text)
+
     # ------------------------------------------------------------------ #
     # Outline generation                                                   #
     # ------------------------------------------------------------------ #
@@ -140,6 +232,54 @@ class WritingAgent(BaseAgent):
             logger.warning("LLM outline generation failed; using heuristics: %s", exc)
 
         return self._heuristic_outline(topic, claims, style_bp)
+
+    @staticmethod
+    def _build_section_draft_prompt(
+        topic: str,
+        section_name: str,
+        section_brief: str,
+        claims: list[str],
+        style_bp: dict[str, Any],
+        existing_text: str,
+    ) -> str:
+        claims_block = "\n".join(f"- {c}" for c in claims) if claims else "- No explicit claims provided"
+        style_block = (
+            f"Tone: {style_bp.get('tone', '')}\n"
+            f"Contribution framing: {style_bp.get('contribution_framing', '')}\n"
+            f"Sample phrases: {', '.join(style_bp.get('sample_phrases', [])[:4])}\n"
+            if style_bp
+            else ""
+        )
+        existing_block = f"\nExisting text to continue from:\n{existing_text}\n" if existing_text else ""
+        return (
+            "You are drafting one section of an academic paper.\n"
+            f"Topic: {topic}\n"
+            f"Section: {section_name}\n"
+            f"Section brief: {section_brief}\n"
+            f"Claims:\n{claims_block}\n"
+            f"{style_block}"
+            f"{existing_block}\n"
+            "Write a polished section draft in plain text only. Keep it coherent, specific, and aligned with the section brief."
+        )
+
+    @staticmethod
+    def _build_revision_prompt(
+        section_name: str,
+        draft_text: str,
+        feedback: str,
+        topic: str,
+        style_bp: dict[str, Any],
+    ) -> str:
+        style_block = f"Tone: {style_bp.get('tone', '')}\n" if style_bp else ""
+        return (
+            "You are revising an academic paper section.\n"
+            f"Topic: {topic}\n"
+            f"Section: {section_name}\n"
+            f"{style_block}"
+            f"Current draft:\n{draft_text}\n\n"
+            f"Revision feedback:\n{feedback}\n\n"
+            "Return the improved section in plain text only."
+        )
 
     @staticmethod
     def _build_prompt(
@@ -234,6 +374,47 @@ class WritingAgent(BaseAgent):
             )
         return sections
 
+    @staticmethod
+    def _heuristic_draft(
+        topic: str,
+        section_name: str,
+        section_brief: str,
+        claims: list[str],
+        style_bp: dict[str, Any],
+        existing_text: str = "",
+    ) -> str:
+        tone = style_bp.get("tone", "formal and evidence-driven")
+        sample_phrase = (style_bp.get("sample_phrases") or ["We propose"])[0]
+        claim_sentence = ""
+        if claims:
+            claim_sentence = " Key contributions include " + "; ".join(claims[:3]) + "."
+
+        lead = existing_text.strip()
+        if lead:
+            lead += "\n\n"
+
+        return (
+            f"{lead}{sample_phrase} a study on {topic}. "
+            f"This {section_name.lower()} focuses on {section_brief or f'the main ideas behind {topic}'}. "
+            f"The writing should remain {tone}.{claim_sentence} "
+            f"It should connect the problem motivation, the methodological choices, and the expected empirical evidence in a clear research narrative."
+        )
+
+    @staticmethod
+    def _heuristic_revision(
+        section_name: str,
+        draft_text: str,
+        feedback: str,
+        topic: str,
+        style_bp: dict[str, Any],
+    ) -> str:
+        tone = style_bp.get("tone", "formal and clear")
+        return (
+            f"{draft_text.strip()}\n\n"
+            f"[Revision applied for {section_name} in '{topic}': {feedback}. "
+            f"The updated wording should remain {tone} while improving clarity, specificity, and argumentative flow.]"
+        )
+
 
 # ---------------------------------------------------------------------- #
 # Helpers                                                                 #
@@ -279,3 +460,11 @@ def _paper_bp_to_dict(bp: PaperBlueprint) -> dict[str, Any]:
         ],
         "metadata": bp.metadata,
     }
+
+
+def _chunk_text(text: str, pieces: int = 4) -> Iterator[str]:
+    if not text:
+        return
+    chunk_size = max(1, len(text) // pieces)
+    for i in range(0, len(text), chunk_size):
+        yield text[i:i + chunk_size]
