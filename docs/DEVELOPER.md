@@ -1,4 +1,4 @@
-# Developer Guide — Paper RAG (Phase 2)
+# Developer Guide — Writing Agent (Phase 3)
 
 ## Documentation index
 
@@ -8,15 +8,16 @@
 | [AGENTS.md](./AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
 | [API.md](./API.md) | Integrators | REST/SSE endpoints and schemas |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Developers | Layout, worktrees, data flows |
-| [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 scope and status |
+| [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope and status |
+| [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 inherited baseline |
 
 ## Setup
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
 
-cd frontend && python3 -m http.server 3001
+cd frontend && python3 -m http.server 3002
 ```
 
 Requires Python ≥ 3.13, [uv](https://docs.astral.sh/uv/), and optionally Ollama.
@@ -114,12 +115,14 @@ cd /path/to/ResearchPilotAI
 
 git worktree add ../ResearchPilot-agentic-search feature/agentic-search
 git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
+git worktree add ../ResearchPilot-writing-agent -b feature/writing-agent feature/paper-rag
 ```
 
 | Worktree | Branch | Scope |
 |----------|--------|--------|
 | `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1 |
-| `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2 (this) |
+| `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2 |
+| `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3 (this) |
 
 ## Tests
 

@@ -1,41 +1,42 @@
-# ResearchPilot — Phase 2: Paper RAG
+# ResearchPilot — Phase 3: Writing Agent
 
-**Branch:** `feature/paper-rag`  
-**Worktree:** `ResearchPilot-paper-rag`
+**Branch:** `feature/writing-agent`  
+**Worktree:** `ResearchPilot-writing-agent`
 
-Agentic paper search, multi-select collections, metadata extraction, focused synthesis, RAG chat, and a **CrewAI orchestrator** that coordinates specialist agents.
+Author-centric research writing: fetch an author's corpus, learn their style and structure, build a paper blueprint, and get guided help drafting sections.
 
 ## What this phase does
 
-| Step | Capability |
-|------|------------|
-| 1 | **Search** — multi-round agentic search across arXiv, OpenAlex, Semantic Scholar |
-| 2 | **Select** — choose papers from paginated results (5 per page) |
-| 3 | **Collect** — open selected papers in a collection tab |
-| 4 | **Metadata** — extract normalized bibliographic records |
-| 5 | **Synthesize** — on-demand summary of selected papers only |
-| 6 | **Chat** — RAG Q&A grounded in selected paper abstracts |
-| 7 | **Orchestrate** — CrewAI workflows via `/api/v1/orchestrator/run` |
+| Step | Capability | Status |
+|------|------------|--------|
+| 1 | **Author lookup** — find author by name across OpenAlex, Semantic Scholar, arXiv | Planned |
+| 2 | **Author corpus** — fetch and rank papers by a specific author | Planned |
+| 3 | **Style blueprint** — extract writing patterns, section structure, tone from corpus | Planned |
+| 4 | **Paper blueprint** — outline a new paper inspired by the author's style | Planned |
+| 5 | **Guided writing** — section-by-section drafting with author-style grounding | Planned |
+| 6 | **Revision** — refine sections against blueprint and related papers | Planned |
 
-## Phase 1 vs Phase 2
+## Phase overview
 
 | Phase | Branch | What it does |
 |-------|--------|--------------|
 | 1 | `feature/agentic-search` | Multi-round search + global post-search synthesis |
-| 2 | `feature/paper-rag` (this) | Search → select papers → metadata → synthesis → chat |
+| 2 | `feature/paper-rag` | Search → select papers → metadata → synthesis → chat |
+| 3 | `feature/writing-agent` (this) | Author corpus → style blueprint → guided paper writing |
 
-Phase 2 **does not** auto-synthesize after search (`skip_synthesis: true` by default). Synthesis happens only on papers you select.
+Phase 3 builds on Phase 2 discovery, collections, and RAG. It adds an **author-first** workflow for learning from a researcher’s published work and applying that style to new drafts.
 
 ## Documentation
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | UI walkthrough, search, collections, chat |
-| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints |
+| [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope, architecture, milestones |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Phase 2 UI (reference until Phase 3 UI ships) |
+| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints (Phase 2 + new writing endpoints) |
 | [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | System layout, worktrees |
 | [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup, tests, extending the codebase |
-| [docs/PHASE_2_PAPER_RAG.md](docs/PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 scope, status, design decisions |
+| [docs/PHASE_2_PAPER_RAG.md](docs/PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 scope (inherited baseline) |
 
 ## Quick start
 
@@ -50,18 +51,18 @@ ollama serve
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
 ```
 
 ### 3. Frontend
 
 ```bash
-cd frontend && python3 -m http.server 3001
+cd frontend && python3 -m http.server 3002
 ```
 
-Open [http://localhost:3001](http://localhost:3001). API docs: [http://localhost:8001/docs](http://localhost:8001/docs).
+Open [http://localhost:3002](http://localhost:3002). API docs: [http://localhost:8002/docs](http://localhost:8002/docs).
 
-Use port **8001/3001** if Phase 1 runs on 8000/3000.
+Use port **8002/3002** so Phase 1 (8000/3000) and Phase 2 (8001/3001) can run in parallel.
 
 ## Tests
 
@@ -70,4 +71,4 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-37 tests — agents, collections, orchestrator, discovery.
+Inherited Phase 2 test suite — writing-agent tests to be added.

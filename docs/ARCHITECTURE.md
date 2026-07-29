@@ -67,13 +67,14 @@ ResearchPilot-paper-rag/          # worktree: feature/paper-rag
 | `ResearchPilotAI` | `main` | Main repo root |
 | `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1: search + synthesis |
 | `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2: collections + RAG + orchestrator |
+| `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3: author corpus, blueprints, guided writing |
 | `ResearchPilot-paper-discovery` | `feature/paper-discovery` | Broader discovery prototype |
 
-Create the RAG worktree:
+Create the writing-agent worktree:
 
 ```bash
 cd /path/to/ResearchPilotAI
-git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
+git worktree add ../ResearchPilot-writing-agent -b feature/writing-agent feature/paper-rag
 ```
 
 ## Data flow — search
@@ -137,6 +138,7 @@ POST /orchestrator/run { workflow, query, papers? }
 |-------|--------|--------------|
 | 1 | `feature/agentic-search` | Multi-round search + global synthesis |
 | 2 | `feature/paper-rag` | Select papers, metadata, synthesis, chat, CrewAI orchestrator |
+| 3 | `feature/writing-agent` | Author corpus, style blueprint, paper outline, guided drafting |
 
 ## Technology stack
 
