@@ -35,6 +35,19 @@ class ArxivSource(BasePaperSource):
             papers.append(self._to_paper(result))
         return papers
 
+    def search_by_author(self, author_name: str, max_results: int = 25) -> list[Paper]:
+        author_query = f'au:"{author_name}"'
+        search = arxiv.Search(
+            query=author_query,
+            max_results=max_results,
+            sort_by=arxiv.SortCriterion.SubmittedDate,
+        )
+
+        papers: list[Paper] = []
+        for result in self.client.results(search):
+            papers.append(self._to_paper(result))
+        return papers
+
     def _to_paper(self, result: arxiv.Result) -> Paper:
         return Paper(
             source=PaperSource.ARXIV,

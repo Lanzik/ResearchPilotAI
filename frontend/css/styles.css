@@ -124,6 +124,14 @@ body {
     color: #312e81;
 }
 
+.sidebar-nav-btn {
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.feature-section {
+    scroll-margin-top: 5.5rem;
+}
+
 body.has-selection-dock main {
     padding-bottom: 7rem;
 }

@@ -22,6 +22,13 @@ const elements = {
     llmStatusBadge: document.getElementById('llmStatusBadge'),
     tryQueries: document.querySelectorAll('.try-query'),
     sourceCheckboxes: document.querySelectorAll('.source-checkbox'),
+    authorSearchInput: document.getElementById('authorSearchInput'),
+    authorSearchBtn: document.getElementById('authorSearchBtn'),
+    blueprintAuthorInput: document.getElementById('blueprintAuthorInput'),
+    blueprintBtn: document.getElementById('blueprintBtn'),
+    blueprintOutput: document.getElementById('blueprintOutput'),
+    sidebarNavButtons: document.querySelectorAll('.sidebar-nav-btn'),
+    featureToggles: document.querySelectorAll('.feature-toggle'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
     papersListContainer: document.getElementById('papersListContainer'),
     collectionWorkspace: document.getElementById('collectionWorkspace'),
@@ -114,6 +121,15 @@ function renderPaperCard(paper, index) {
     const delay = index * 50;
     const key = getPaperKey(paper);
     const checked = state.selectedPaperKeys.has(key) ? 'checked' : '';
+    const authorButtons = (paper.authors || []).slice(0, 6).map(author => `
+        <button
+            type="button"
+            class="author-papers-btn px-2 py-1 rounded-md text-xs bg-slate-100 text-slate-700 hover:bg-slate-200 transition"
+            data-author-name="${escapeHtml(author)}"
+            title="Fetch all papers by ${escapeHtml(author)}"
+        >${escapeHtml(author)}</button>
+    `).join('');
+
     return `
         <article class="paper-card bg-white rounded-xl border border-slate-200 p-5 sm:p-6 fade-in" data-paper-key="${escapeHtml(key)}" style="animation-delay: ${delay}ms">
             <div class="flex items-start gap-3 mb-3">
@@ -132,6 +148,12 @@ function renderPaperCard(paper, index) {
                 ${paper.authors?.length ? `<span class="font-medium text-slate-700">${escapeHtml(paper.authors.join(', '))}</span>` : ''}
                 ${paper.published ? ` · ${new Date(paper.published).getFullYear()}` : ''}
             </p>
+            ${authorButtons ? `
+                <div class="mb-3">
+                    <p class="text-xs text-slate-500 mb-1">Fetch this author’s papers:</p>
+                    <div class="flex flex-wrap gap-1.5">${authorButtons}</div>
+                </div>
+            ` : ''}
             <p class="text-sm text-slate-600 leading-relaxed mb-4">${escapeHtml(truncate(paper.abstract))}</p>
             <div class="flex flex-wrap items-center gap-2">
                 ${paper.pdf_url ? `
@@ -145,6 +167,162 @@ function renderPaperCard(paper, index) {
             </div>
         </article>
     `;
+}
+
+async function searchAuthorPapers(authorName) {
+    const author = String(authorName || '').trim();
+    if (!author) return;
+    if (elements.authorSearchInput) {
+        elements.authorSearchInput.value = author;
+    }
+    if (elements.blueprintAuthorInput) {
+        elements.blueprintAuthorInput.value = author;
+    }
+
+    setLoading(elements.authorSearchBtn, true, 'Fetching…');
+    state.streaming = false;
+    state.papersPage = 1;
+    state.selectedPaperKeys = new Set();
+
+    try {
+        const selectedSources = Array.from(elements.sourceCheckboxes)
+            .filter(cb => cb.checked)
+            .map(cb => cb.value);
+        const params = new URLSearchParams({
+            author_name: author,
+            max_results: '100',
+        });
+        if (selectedSources.length) {
+            params.set('sources', selectedSources.join(','));
+        }
+
+        const response = await fetch(`${API_BASE_URL}/api/v1/discovery/authors/papers?${params.toString()}`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+
+        state.currentSearchResults = data.papers || [];
+        state.lastAgenticSearch = {
+            query: `Author: ${author}`,
+            planned_queries: [],
+            total_papers: data.total_papers || state.currentSearchResults.length,
+            search_log: [],
+            follow_up_queries: [],
+            papers: state.currentSearchResults,
+            statusMessage: null,
+        };
+        renderSearchResults();
+    } catch (err) {
+        showError(
+            elements.searchProgressContainer,
+            err.message || 'Author paper fetch failed.'
+        );
+        elements.papersListContainer.innerHTML = '';
+    } finally {
+        setLoading(elements.authorSearchBtn, false);
+        updateSelectionUI();
+    }
+}
+
+function renderBlueprintOutput(data) {
+    const blueprint = data?.blueprint || {};
+    const sectionList = (blueprint.section_blueprint || [])
+        .map(item => `<li class="text-slate-700">${escapeHtml(item)}</li>`)
+        .join('');
+    const guidelineList = (blueprint.writing_guidelines || [])
+        .map(item => `<li class="text-slate-700">${escapeHtml(item)}</li>`)
+        .join('');
+    const keywordList = (blueprint.keywords || [])
+        .map(item => `<span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs">${escapeHtml(item)}</span>`)
+        .join('');
+
+    elements.blueprintOutput.innerHTML = `
+        <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
+            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Author</p>
+            <p class="text-sm font-semibold text-slate-900 mb-3">${escapeHtml(data.author_name || '')} · ${data.total_papers || 0} papers analyzed</p>
+
+            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Voice Profile</p>
+            <p class="text-sm text-slate-700 mb-3">${escapeHtml(blueprint.voice_profile || 'No profile generated.')}</p>
+
+            <div class="grid md:grid-cols-2 gap-4">
+                <div>
+                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Section Blueprint</p>
+                    <ol class="list-decimal list-inside space-y-1 text-sm">${sectionList || '<li class="text-slate-500">No sections generated.</li>'}</ol>
+                </div>
+                <div>
+                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Writing Guidelines</p>
+                    <ul class="list-disc list-inside space-y-1 text-sm">${guidelineList || '<li class="text-slate-500">No guidelines generated.</li>'}</ul>
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Recurring Keywords</p>
+                <div class="flex flex-wrap gap-1.5">${keywordList || '<span class="text-sm text-slate-500">No keywords extracted.</span>'}</div>
+            </div>
+        </div>
+    `;
+}
+
+async function createAuthorBlueprint(authorName) {
+    const author = String(authorName || '').trim();
+    if (!author || !elements.blueprintOutput) return;
+    setLoading(elements.blueprintBtn, true, 'Creating…');
+    elements.blueprintOutput.innerHTML = '<p class="text-sm text-indigo-600">Building author blueprint…</p>';
+
+    try {
+        const selectedSources = Array.from(elements.sourceCheckboxes)
+            .filter(cb => cb.checked)
+            .map(cb => cb.value);
+        const response = await fetch(`${API_BASE_URL}/api/v1/agents/author/blueprint`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                author_name: author,
+                max_papers: 30,
+                sources: selectedSources,
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        renderBlueprintOutput(data);
+    } catch (err) {
+        elements.blueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p>`;
+    } finally {
+        setLoading(elements.blueprintBtn, false);
+    }
+}
+
+function bindSidebarUX() {
+    const featureAliases = {
+        'feature-results': ['feature-results', 'feature-paper-list'],
+    };
+
+    elements.sidebarNavButtons.forEach(button => {
+        button.addEventListener('click', () => {
+            const target = button.dataset.navTarget;
+            const section = document.getElementById(target);
+            if (section) {
+                section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            elements.sidebarNavButtons.forEach(btn => {
+                btn.classList.remove('bg-indigo-50', 'text-indigo-700');
+                btn.classList.add('text-slate-600');
+            });
+            button.classList.add('bg-indigo-50', 'text-indigo-700');
+            button.classList.remove('text-slate-600');
+        });
+    });
+
+    elements.featureToggles.forEach(toggle => {
+        toggle.addEventListener('change', () => {
+            const target = toggle.dataset.featureTarget;
+            const ids = featureAliases[target] || [target];
+            ids.forEach(id => {
+                const section = document.getElementById(id);
+                if (!section) return;
+                section.classList.toggle('hidden', !toggle.checked);
+            });
+        });
+    });
 }
 
 function initStreamingSearchState(query) {
@@ -819,6 +997,11 @@ async function sendCollectionChat(tabId) {
 
 function bindSelectionControls() {
     elements.papersListContainer.addEventListener('click', (event) => {
+        const authorBtn = event.target.closest('.author-papers-btn');
+        if (authorBtn?.dataset.authorName) {
+            searchAuthorPapers(authorBtn.dataset.authorName);
+            return;
+        }
         if (event.target.id === 'selectAllPapersBtn') {
             selectAllPapers();
         }
@@ -925,6 +1108,19 @@ async function loadSources() {
 
 elements.searchBtn.addEventListener('click', searchPapers);
 elements.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchPapers(); });
+elements.authorSearchBtn?.addEventListener('click', () => {
+    searchAuthorPapers(elements.authorSearchInput?.value);
+});
+elements.authorSearchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') searchAuthorPapers(e.target.value);
+});
+elements.blueprintBtn?.addEventListener('click', () => {
+    const author = (elements.blueprintAuthorInput?.value || elements.authorSearchInput?.value || '').trim();
+    createAuthorBlueprint(author);
+});
+elements.blueprintAuthorInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') createAuthorBlueprint(e.target.value);
+});
 elements.tryQueries.forEach(btn => {
     btn.addEventListener('click', () => {
         elements.searchInput.value = btn.textContent;
@@ -941,3 +1137,4 @@ showEmpty(
 loadSources();
 loadLlmStatus();
 bindSelectionControls();
+bindSidebarUX();

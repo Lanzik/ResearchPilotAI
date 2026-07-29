@@ -18,3 +18,8 @@ class BasePaperSource(ABC):
     @abstractmethod
     def search(self, query: str, max_results: int = 10) -> list[Paper]:
         ...
+
+    @abstractmethod
+    def search_by_author(self, author_name: str, max_results: int = 25) -> list[Paper]:
+        """Fetch papers written by (or strongly associated with) an author."""
+        ...

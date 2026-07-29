@@ -1,7 +1,9 @@
 from fastapi.testclient import TestClient
 
-from app.api.v1.endpoints.agents import get_iterative_research_agent
+from app.api.v1.endpoints.agents import get_author_blueprint_agent, get_iterative_research_agent
+from app.api.v1.endpoints.discovery import get_discovery_service
 from app.main import create_app
+from app.models.paper import Paper, PaperSource
 
 app = create_app()
 client = TestClient(app)
@@ -28,6 +30,33 @@ def test_agent_status():
     assert "llm_enabled" in data
     assert "llm_provider" in data
     assert "llm_model" in data
+
+
+def test_get_author_papers():
+    class _MockDiscoveryService:
+        def search_by_author(self, author_name: str, max_results: int = 50):
+            return [
+                Paper(
+                    source=PaperSource.ARXIV,
+                    external_id="1234.5678",
+                    title="Example Paper",
+                    abstract="An example abstract.",
+                    authors=[author_name, "Co Author"],
+                    url="https://arxiv.org/abs/1234.5678",
+                )
+            ]
+
+    app.dependency_overrides[get_discovery_service] = lambda: _MockDiscoveryService()
+
+    response = client.get("/api/v1/discovery/authors/papers", params={"author_name": "Jane Doe"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["author_name"] == "Jane Doe"
+    assert data["total_papers"] == 1
+    assert data["papers"][0]["source"] == "arxiv"
+    assert data["papers"][0]["authors"][0] == "Jane Doe"
+
+    app.dependency_overrides.pop(get_discovery_service, None)
 
 
 def test_run_iterative_research_agent():
@@ -67,6 +96,43 @@ def test_run_iterative_research_agent():
     assert data["planned_queries"] == ["ml methods", "ml survey"]
 
     app.dependency_overrides.pop(get_iterative_research_agent, None)
+
+
+def test_run_author_blueprint_agent():
+    class _MockBlueprintAgent:
+        name = "author_blueprint_agent"
+
+        def run(self, context):
+            from app.agents.base import AgentResult
+
+            return AgentResult(
+                agent_name=self.name,
+                output={
+                    "author_name": context.get("author_name"),
+                    "total_papers": 3,
+                    "top_papers": [{"title": "Paper A"}],
+                    "blueprint": {
+                        "voice_profile": "Technical and concise.",
+                        "section_blueprint": ["Intro", "Method", "Results"],
+                        "writing_guidelines": ["Be evidence-driven."],
+                        "keywords": ["retrieval", "benchmark"],
+                    },
+                },
+            )
+
+    app.dependency_overrides[get_author_blueprint_agent] = lambda: _MockBlueprintAgent()
+    response = client.post(
+        "/api/v1/agents/author/blueprint",
+        json={"author_name": "Jane Doe", "max_papers": 20, "sources": ["arxiv"]},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["author_name"] == "Jane Doe"
+    assert data["total_papers"] == 3
+    assert data["blueprint"]["voice_profile"] == "Technical and concise."
+    assert data["top_papers"][0]["title"] == "Paper A"
+
+    app.dependency_overrides.pop(get_author_blueprint_agent, None)
 
 
 def test_run_iterative_research_stream():

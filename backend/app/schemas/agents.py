@@ -39,3 +39,19 @@ class IterativeResearchResponse(BaseModel):
     follow_up_queries: list[str]
     papers: list[dict]
     synthesis: str
+
+
+class AuthorBlueprintRequest(BaseModel):
+    author_name: str = Field(..., min_length=2, description="Target author name")
+    max_papers: int = Field(30, ge=5, le=100, description="Max papers to analyze")
+    sources: list[str] = Field(
+        default_factory=list,
+        description="Optional source filter (arxiv, semantic_scholar, openalex)",
+    )
+
+
+class AuthorBlueprintResponse(BaseModel):
+    author_name: str
+    total_papers: int
+    top_papers: list[dict]
+    blueprint: dict

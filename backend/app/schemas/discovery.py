@@ -10,3 +10,9 @@ class SourceInfo(BaseModel):
 
 class SourcesResponse(BaseModel):
     sources: list[SourceInfo]
+
+
+class AuthorPapersResponse(BaseModel):
+    author_name: str
+    total_papers: int
+    papers: list[dict]

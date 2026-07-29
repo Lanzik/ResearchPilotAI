@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app.agents.base import AgentContext
+from app.agents.author_blueprint_agent import AuthorBlueprintAgent
 from app.agents.iterative_research_agent import IterativeResearchAgent
 from app.agents.llm import get_llm, get_llm_status
 from app.schemas.agents import (
     AgentStatusResponse,
+    AuthorBlueprintRequest,
+    AuthorBlueprintResponse,
     IterativeResearchRequest,
     IterativeResearchResponse,
 )
@@ -22,6 +25,10 @@ router = APIRouter(prefix="/agents", tags=["agents"])
 
 def get_iterative_research_agent() -> IterativeResearchAgent:
     return IterativeResearchAgent(discovery=PaperDiscoveryService(), llm=get_llm())
+
+
+def get_author_blueprint_agent() -> AuthorBlueprintAgent:
+    return AuthorBlueprintAgent(discovery=PaperDiscoveryService(), llm=get_llm())
 
 
 @router.get("/status", response_model=AgentStatusResponse)
@@ -65,6 +72,32 @@ def run_iterative_research(
         follow_up_queries=output["follow_up_queries"],
         papers=output["papers"],
         synthesis=output["synthesis"],
+    )
+
+
+@router.post("/author/blueprint", response_model=AuthorBlueprintResponse)
+def run_author_blueprint(
+    request: AuthorBlueprintRequest,
+    agent: AuthorBlueprintAgent = Depends(get_author_blueprint_agent),
+) -> AuthorBlueprintResponse:
+    """Build an author writing blueprint from discovered papers."""
+    if request.sources:
+        agent.discovery = build_discovery_service(request.sources)
+
+    context = AgentContext(
+        query=request.author_name,
+        data={
+            "author_name": request.author_name,
+            "max_papers": request.max_papers,
+        },
+    )
+    result = agent.run(context)
+    output = result.output
+    return AuthorBlueprintResponse(
+        author_name=output["author_name"],
+        total_papers=output["total_papers"],
+        top_papers=output["top_papers"],
+        blueprint=output["blueprint"],
     )
 
 
