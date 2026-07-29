@@ -145,11 +145,13 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 - [x] Draft/revision schemas: `DraftRequest`, `ReviseRequest`, `DraftResponse` (`app/schemas/blueprints.py`)
 - [x] 6 writing tests — stream, revise, 404 cases, and versioning; 35 total tests pass (`tests/test_writing.py`)
 
-### Phase 3.5 — Frontend
+### Phase 3.5 — Frontend ✅
 
-- [ ] Author search UI
-- [ ] Corpus selection + blueprint preview
-- [ ] Paper intent form + section editor with streaming
+- [x] Author search UI backed by `GET /authors/search` with author pick-list and corpus loading
+- [x] Corpus selection + blueprint preview with selected-paper summary and stored style blueprint rendering
+- [x] Paper intent form + section editor with streaming draft generation and revision controls
+- [x] Sidebar navigation/toggles extended with a dedicated Writing Studio panel
+- [x] Frontend JS syntax verified with `node --check`; backend regression suite still passes (`35 passed`)
 
 ### Phase 3.6 — Docs & orchestrator
 

@@ -10,6 +10,13 @@ const state = {
     collectionTabs: [],
     activeCollectionTabId: null,
     nextCollectionTabNum: 1,
+    authorSearchResults: [],
+    selectedAuthor: null,
+    authorCorpusPapers: [],
+    selectedCorpusPaperIds: new Set(),
+    styleBlueprint: null,
+    paperBlueprint: null,
+    latestDraft: null,
 };
 
 const elements = {
@@ -24,9 +31,24 @@ const elements = {
     sourceCheckboxes: document.querySelectorAll('.source-checkbox'),
     authorSearchInput: document.getElementById('authorSearchInput'),
     authorSearchBtn: document.getElementById('authorSearchBtn'),
+    authorSearchResults: document.getElementById('authorSearchResults'),
+    authorCorpusResults: document.getElementById('authorCorpusResults'),
     blueprintAuthorInput: document.getElementById('blueprintAuthorInput'),
     blueprintBtn: document.getElementById('blueprintBtn'),
+    blueprintCorpusSummary: document.getElementById('blueprintCorpusSummary'),
     blueprintOutput: document.getElementById('blueprintOutput'),
+    paperTopicInput: document.getElementById('paperTopicInput'),
+    paperVenueInput: document.getElementById('paperVenueInput'),
+    paperClaimsInput: document.getElementById('paperClaimsInput'),
+    paperBlueprintBtn: document.getElementById('paperBlueprintBtn'),
+    paperBlueprintOutput: document.getElementById('paperBlueprintOutput'),
+    draftStudio: document.getElementById('draftStudio'),
+    draftSectionSelect: document.getElementById('draftSectionSelect'),
+    draftSectionBrief: document.getElementById('draftSectionBrief'),
+    draftSectionBtn: document.getElementById('draftSectionBtn'),
+    reviseSectionBtn: document.getElementById('reviseSectionBtn'),
+    draftEditor: document.getElementById('draftEditor'),
+    draftFeedbackInput: document.getElementById('draftFeedbackInput'),
     sidebarNavButtons: document.querySelectorAll('.sidebar-nav-btn'),
     featureToggles: document.querySelectorAll('.feature-toggle'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
@@ -179,32 +201,87 @@ async function searchAuthorPapers(authorName) {
         elements.blueprintAuthorInput.value = author;
     }
 
-    setLoading(elements.authorSearchBtn, true, 'Fetching…');
+    setLoading(elements.authorSearchBtn, true, 'Searching…');
+    state.selectedAuthor = null;
+    state.authorCorpusPapers = [];
+    state.selectedCorpusPaperIds = new Set();
+    state.authorSearchResults = [];
+    renderAuthorSearchResults();
+    renderAuthorCorpus();
+    updateBlueprintCorpusSummary();
     state.streaming = false;
     state.papersPage = 1;
     state.selectedPaperKeys = new Set();
 
     try {
-        const selectedSources = Array.from(elements.sourceCheckboxes)
-            .filter(cb => cb.checked)
-            .map(cb => cb.value);
-        const params = new URLSearchParams({
-            author_name: author,
-            max_results: '100',
-        });
-        if (selectedSources.length) {
-            params.set('sources', selectedSources.join(','));
-        }
-
-        const response = await fetch(`${API_BASE_URL}/api/v1/discovery/authors/papers?${params.toString()}`);
+        const params = new URLSearchParams({ q: author, max_results: '10' });
+        const response = await fetch(`${API_BASE_URL}/api/v1/authors/search?${params.toString()}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
+        state.authorSearchResults = data.authors || [];
+        renderAuthorSearchResults();
+    } catch (err) {
+        if (elements.authorSearchResults) {
+            showError(elements.authorSearchResults, err.message || 'Author search failed.');
+        }
+    } finally {
+        setLoading(elements.authorSearchBtn, false);
+        updateSelectionUI();
+    }
+}
 
-        state.currentSearchResults = data.papers || [];
+function renderAuthorSearchResults() {
+    if (!elements.authorSearchResults) return;
+    if (!state.authorSearchResults.length) {
+        elements.authorSearchResults.innerHTML = '';
+        return;
+    }
+    elements.authorSearchResults.innerHTML = `
+        <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
+            <p class="text-sm font-medium text-slate-800 mb-3">Choose the matching author</p>
+            <div class="space-y-2">
+                ${state.authorSearchResults.map(author => `
+                    <button
+                        type="button"
+                        class="author-result-btn w-full text-left rounded-lg border border-slate-200 bg-white p-3 hover:border-indigo-300 hover:bg-indigo-50 transition"
+                        data-author-id="${escapeHtml(author.author_id)}"
+                        data-author-name="${escapeHtml(author.display_name)}"
+                    >
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <p class="text-sm font-semibold text-slate-900">${escapeHtml(author.display_name)}</p>
+                                <p class="text-xs text-slate-500">${escapeHtml(author.institution || 'Institution unavailable')} · ${formatSourceName(author.source)} · ${author.paper_count || 0} papers</p>
+                            </div>
+                            <span class="text-xs text-indigo-600 font-medium">Load corpus</span>
+                        </div>
+                    </button>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+async function loadAuthorCorpus(authorId, authorName) {
+    state.selectedAuthor = { author_id: authorId, display_name: authorName };
+    state.selectedCorpusPaperIds = new Set();
+    state.authorCorpusPapers = [];
+    renderAuthorCorpus(true);
+    updateBlueprintCorpusSummary();
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/authors/${encodeURIComponent(authorId)}/papers?max_results=30`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        state.authorCorpusPapers = data.papers || [];
+        state.authorCorpusPapers.slice(0, 8).forEach(paper => state.selectedCorpusPaperIds.add(paper.paper_id));
+        state.currentSearchResults = state.authorCorpusPapers.map(paper => ({
+            ...paper,
+            source: paper.source,
+            metadata: { citation_count: paper.citation_count, ...(paper.metadata || {}) },
+        }));
         state.lastAgenticSearch = {
-            query: `Author: ${author}`,
+            query: `Author corpus: ${authorName}`,
             planned_queries: [],
-            total_papers: data.total_papers || state.currentSearchResults.length,
+            total_papers: state.currentSearchResults.length,
             search_log: [],
             follow_up_queries: [],
             papers: state.currentSearchResults,
@@ -212,23 +289,74 @@ async function searchAuthorPapers(authorName) {
         };
         renderSearchResults();
     } catch (err) {
-        showError(
-            elements.searchProgressContainer,
-            err.message || 'Author paper fetch failed.'
-        );
-        elements.papersListContainer.innerHTML = '';
-    } finally {
-        setLoading(elements.authorSearchBtn, false);
-        updateSelectionUI();
+        if (elements.authorCorpusResults) {
+            showError(elements.authorCorpusResults, err.message || 'Failed to load author corpus.');
+        }
+        return;
     }
+    renderAuthorCorpus();
+    updateBlueprintCorpusSummary();
+}
+
+function renderAuthorCorpus(isLoading = false) {
+    if (!elements.authorCorpusResults) return;
+    if (isLoading) {
+        elements.authorCorpusResults.innerHTML = '<p class="text-sm text-indigo-600">Loading author corpus…</p>';
+        return;
+    }
+    if (!state.selectedAuthor || !state.authorCorpusPapers.length) {
+        elements.authorCorpusResults.innerHTML = '';
+        return;
+    }
+    elements.authorCorpusResults.innerHTML = `
+        <div class="rounded-xl border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                <div>
+                    <p class="text-sm font-semibold text-slate-900">${escapeHtml(state.selectedAuthor.display_name)}</p>
+                    <p class="text-xs text-slate-500">${state.authorCorpusPapers.length} papers loaded · select papers for style learning</p>
+                </div>
+                <button type="button" id="selectTopCorpusBtn" class="text-sm text-indigo-600 hover:text-indigo-700">Select top 8</button>
+            </div>
+            <div class="space-y-2 max-h-96 overflow-y-auto">
+                ${state.authorCorpusPapers.map(paper => `
+                    <label class="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                        <input
+                            type="checkbox"
+                            class="corpus-paper-checkbox mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            data-paper-id="${escapeHtml(paper.paper_id)}"
+                            ${state.selectedCorpusPaperIds.has(paper.paper_id) ? 'checked' : ''}
+                        >
+                        <div class="min-w-0">
+                            <p class="text-sm font-medium text-slate-900">${escapeHtml(paper.title)}</p>
+                            <p class="text-xs text-slate-500">${paper.year || 'Unknown year'} · ${paper.citation_count || 0} citations</p>
+                            <p class="text-xs text-slate-500 mt-1">${escapeHtml(truncate(paper.abstract || '', 180))}</p>
+                        </div>
+                    </label>
+                `).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function updateBlueprintCorpusSummary() {
+    if (!elements.blueprintCorpusSummary) return;
+    if (!state.selectedAuthor || !state.authorCorpusPapers.length) {
+        elements.blueprintCorpusSummary.innerHTML = '<p class="text-xs text-slate-500">Search and load an author corpus to build a style blueprint.</p>';
+        return;
+    }
+    elements.blueprintCorpusSummary.innerHTML = `
+        <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
+            <p class="text-sm text-slate-700">
+                <span class="font-medium">${escapeHtml(state.selectedAuthor.display_name)}</span> ·
+                ${state.selectedCorpusPaperIds.size} selected / ${state.authorCorpusPapers.length} loaded for blueprint analysis
+            </p>
+        </div>
+    `;
 }
 
 function renderBlueprintOutput(data) {
-    const blueprint = data?.blueprint || {};
-    const sectionList = (blueprint.section_blueprint || [])
-        .map(item => `<li class="text-slate-700">${escapeHtml(item)}</li>`)
-        .join('');
-    const guidelineList = (blueprint.writing_guidelines || [])
+    const blueprint = data?.blueprint || data || {};
+    const sectionList = (blueprint.section_patterns || blueprint.section_blueprint || [])
         .map(item => `<li class="text-slate-700">${escapeHtml(item)}</li>`)
         .join('');
     const keywordList = (blueprint.keywords || [])
@@ -238,10 +366,10 @@ function renderBlueprintOutput(data) {
     elements.blueprintOutput.innerHTML = `
         <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
             <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Author</p>
-            <p class="text-sm font-semibold text-slate-900 mb-3">${escapeHtml(data.author_name || '')} · ${data.total_papers || 0} papers analyzed</p>
+            <p class="text-sm font-semibold text-slate-900 mb-3">${escapeHtml(data.author_name || '')} · ${(data.paper_ids || []).length || data.total_papers || 0} papers analyzed</p>
 
-            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Voice Profile</p>
-            <p class="text-sm text-slate-700 mb-3">${escapeHtml(blueprint.voice_profile || 'No profile generated.')}</p>
+            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Tone</p>
+            <p class="text-sm text-slate-700 mb-3">${escapeHtml(blueprint.tone || blueprint.voice_profile || 'No profile generated.')}</p>
 
             <div class="grid md:grid-cols-2 gap-4">
                 <div>
@@ -249,14 +377,20 @@ function renderBlueprintOutput(data) {
                     <ol class="list-decimal list-inside space-y-1 text-sm">${sectionList || '<li class="text-slate-500">No sections generated.</li>'}</ol>
                 </div>
                 <div>
-                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Writing Guidelines</p>
-                    <ul class="list-disc list-inside space-y-1 text-sm">${guidelineList || '<li class="text-slate-500">No guidelines generated.</li>'}</ul>
+                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Contribution Framing</p>
+                    <p class="text-sm text-slate-700 mb-2">${escapeHtml(blueprint.contribution_framing || 'No framing notes generated.')}</p>
+                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Citation Style</p>
+                    <p class="text-sm text-slate-700">${escapeHtml(blueprint.citation_style_notes || 'No citation notes generated.')}</p>
                 </div>
             </div>
 
             <div class="mt-3">
                 <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Recurring Keywords</p>
                 <div class="flex flex-wrap gap-1.5">${keywordList || '<span class="text-sm text-slate-500">No keywords extracted.</span>'}</div>
+            </div>
+            <div class="mt-3">
+                <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Sample Phrases</p>
+                <div class="flex flex-wrap gap-1.5">${(blueprint.sample_phrases || []).map(item => `<span class="px-2 py-1 rounded-md bg-white border border-slate-200 text-slate-700 text-xs">${escapeHtml(item)}</span>`).join('') || '<span class="text-sm text-slate-500">No sample phrases extracted.</span>'}</div>
             </div>
         </div>
     `;
@@ -269,25 +403,182 @@ async function createAuthorBlueprint(authorName) {
     elements.blueprintOutput.innerHTML = '<p class="text-sm text-indigo-600">Building author blueprint…</p>';
 
     try {
-        const selectedSources = Array.from(elements.sourceCheckboxes)
-            .filter(cb => cb.checked)
-            .map(cb => cb.value);
-        const response = await fetch(`${API_BASE_URL}/api/v1/agents/author/blueprint`, {
+        const selectedPapers = state.authorCorpusPapers.filter(paper =>
+            state.selectedCorpusPaperIds.size
+                ? state.selectedCorpusPaperIds.has(paper.paper_id)
+                : true
+        );
+        const papers = (selectedPapers.length ? selectedPapers : state.authorCorpusPapers.slice(0, 8)).map(paper => ({
+            paper_id: paper.paper_id,
+            title: paper.title,
+            abstract: paper.abstract || '',
+            authors: paper.authors || [],
+            categories: paper.categories || [],
+            year: paper.year || null,
+            url: paper.url || null,
+        }));
+        const response = await fetch(`${API_BASE_URL}/api/v1/blueprints/style`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                author_name: author,
-                max_papers: 30,
-                sources: selectedSources,
+                author_id: state.selectedAuthor?.author_id || '',
+                author_name: state.selectedAuthor?.display_name || author,
+                papers,
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
+        state.styleBlueprint = data;
         renderBlueprintOutput(data);
     } catch (err) {
         elements.blueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p>`;
     } finally {
         setLoading(elements.blueprintBtn, false);
+    }
+}
+
+function getSelectedStyleBlueprintPayload() {
+    if (!state.styleBlueprint) return {};
+    return {
+        id: state.styleBlueprint.blueprint_id,
+        author_id: state.styleBlueprint.author_id,
+        author_name: state.styleBlueprint.author_name,
+        section_patterns: state.styleBlueprint.section_patterns || [],
+        tone: state.styleBlueprint.tone || '',
+        contribution_framing: state.styleBlueprint.contribution_framing || '',
+        citation_style_notes: state.styleBlueprint.citation_style_notes || '',
+        sample_phrases: state.styleBlueprint.sample_phrases || [],
+        keywords: state.styleBlueprint.keywords || [],
+    };
+}
+
+async function createPaperBlueprint() {
+    const topic = elements.paperTopicInput?.value.trim();
+    if (!topic) return;
+    setLoading(elements.paperBlueprintBtn, true, 'Creating…');
+    elements.paperBlueprintOutput.innerHTML = '<p class="text-sm text-indigo-600">Generating paper blueprint…</p>';
+    try {
+        const claims = (elements.paperClaimsInput?.value || '')
+            .split('\n')
+            .map(line => line.trim())
+            .filter(Boolean);
+        const response = await fetch(`${API_BASE_URL}/api/v1/blueprints/paper`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                style_blueprint_id: state.styleBlueprint?.blueprint_id || '',
+                style_blueprint: getSelectedStyleBlueprintPayload(),
+                author_name: state.styleBlueprint?.author_name || state.selectedAuthor?.display_name || '',
+                topic,
+                claims,
+                target_venue: elements.paperVenueInput?.value.trim() || '',
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        state.paperBlueprint = await response.json();
+        renderPaperBlueprint();
+    } catch (err) {
+        elements.paperBlueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Paper blueprint generation failed.')}</p>`;
+    } finally {
+        setLoading(elements.paperBlueprintBtn, false);
+    }
+}
+
+function renderPaperBlueprint() {
+    const blueprint = state.paperBlueprint;
+    if (!blueprint || !elements.paperBlueprintOutput) return;
+    elements.paperBlueprintOutput.innerHTML = `
+        <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
+            <p class="text-sm font-semibold text-slate-900 mb-2">${escapeHtml(blueprint.topic)}</p>
+            <p class="text-xs text-slate-500 mb-3">${escapeHtml(blueprint.target_venue || 'No venue specified')} · ${blueprint.sections.length} sections</p>
+            <div class="space-y-2">
+                ${blueprint.sections.map(section => `
+                    <div class="rounded-lg border border-slate-200 bg-white p-3">
+                        <div class="flex items-center justify-between gap-3">
+                            <p class="text-sm font-medium text-slate-900">${escapeHtml(section.name)}</p>
+                            <span class="text-xs text-slate-500">${section.word_target || 0} words</span>
+                        </div>
+                        <p class="text-sm text-slate-600 mt-1">${escapeHtml(section.brief)}</p>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+
+    if (elements.draftSectionSelect) {
+        elements.draftSectionSelect.innerHTML = blueprint.sections.map(section => `
+            <option value="${escapeHtml(section.name)}">${escapeHtml(section.name)}</option>
+        `).join('');
+    }
+    elements.draftStudio?.classList.remove('hidden');
+    updateDraftSectionDetails();
+}
+
+function updateDraftSectionDetails() {
+    if (!state.paperBlueprint || !elements.draftSectionSelect || !elements.draftSectionBrief) return;
+    const sectionName = elements.draftSectionSelect.value;
+    const section = state.paperBlueprint.sections.find(item => item.name === sectionName);
+    elements.draftSectionBrief.textContent = section
+        ? `${section.brief} Target: ${section.word_target || 0} words.`
+        : '';
+}
+
+async function streamSectionDraft() {
+    if (!state.paperBlueprint || !elements.draftSectionSelect || !elements.draftEditor) return;
+    const sectionName = elements.draftSectionSelect.value;
+    setLoading(elements.draftSectionBtn, true, 'Drafting…');
+    elements.draftEditor.value = '';
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/writing/draft/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                paper_blueprint_id: state.paperBlueprint.blueprint_id,
+                section_name: sectionName,
+                existing_text: '',
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await consumeSimpleStream(response, chunk => {
+            elements.draftEditor.value += chunk;
+        });
+        state.latestDraft = {
+            paper_blueprint_id: state.paperBlueprint.blueprint_id,
+            section_name: sectionName,
+            content: elements.draftEditor.value,
+        };
+    } catch (err) {
+        elements.draftEditor.value = err.message || 'Draft generation failed.';
+    } finally {
+        setLoading(elements.draftSectionBtn, false);
+    }
+}
+
+async function reviseCurrentDraft() {
+    if (!state.paperBlueprint || !elements.draftSectionSelect || !elements.draftEditor) return;
+    const draftText = elements.draftEditor.value.trim();
+    const feedback = elements.draftFeedbackInput?.value.trim();
+    if (!draftText || !feedback) return;
+    setLoading(elements.reviseSectionBtn, true, 'Revising…');
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/writing/revise`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                paper_blueprint_id: state.paperBlueprint.blueprint_id,
+                section_name: elements.draftSectionSelect.value,
+                draft_text: draftText,
+                feedback,
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        elements.draftEditor.value = data.content || '';
+        state.latestDraft = data;
+    } catch (err) {
+        elements.draftEditor.value = err.message || 'Revision failed.';
+    } finally {
+        setLoading(elements.reviseSectionBtn, false);
     }
 }
 
@@ -1019,6 +1310,32 @@ function bindSelectionControls() {
         }
     });
 
+    elements.authorSearchResults?.addEventListener('click', (event) => {
+        const button = event.target.closest('.author-result-btn');
+        if (button?.dataset.authorId && button?.dataset.authorName) {
+            loadAuthorCorpus(button.dataset.authorId, button.dataset.authorName);
+        }
+    });
+
+    elements.authorCorpusResults?.addEventListener('click', (event) => {
+        if (event.target.id === 'selectTopCorpusBtn') {
+            state.selectedCorpusPaperIds = new Set(state.authorCorpusPapers.slice(0, 8).map(paper => paper.paper_id));
+            renderAuthorCorpus();
+            updateBlueprintCorpusSummary();
+        }
+    });
+
+    elements.authorCorpusResults?.addEventListener('change', (event) => {
+        const checkbox = event.target.closest('.corpus-paper-checkbox');
+        if (!checkbox?.dataset.paperId) return;
+        if (checkbox.checked) {
+            state.selectedCorpusPaperIds.add(checkbox.dataset.paperId);
+        } else {
+            state.selectedCorpusPaperIds.delete(checkbox.dataset.paperId);
+        }
+        updateBlueprintCorpusSummary();
+    });
+
     elements.selectionDock?.addEventListener('click', (event) => {
         if (event.target.id === 'dockSelectAllBtn') {
             selectAllPapers();
@@ -1121,6 +1438,10 @@ elements.blueprintBtn?.addEventListener('click', () => {
 elements.blueprintAuthorInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') createAuthorBlueprint(e.target.value);
 });
+elements.paperBlueprintBtn?.addEventListener('click', createPaperBlueprint);
+elements.draftSectionSelect?.addEventListener('change', updateDraftSectionDetails);
+elements.draftSectionBtn?.addEventListener('click', streamSectionDraft);
+elements.reviseSectionBtn?.addEventListener('click', reviseCurrentDraft);
 elements.tryQueries.forEach(btn => {
     btn.addEventListener('click', () => {
         elements.searchInput.value = btn.textContent;
