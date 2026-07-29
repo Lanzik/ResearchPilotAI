@@ -113,12 +113,13 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 
 ## Milestones
 
-### Phase 3.1 — Author corpus
+### Phase 3.1 — Author corpus ✅
 
-- [ ] `AuthorDiscoveryService` with OpenAlex author search + works
-- [ ] Optional Semantic Scholar author lookup
-- [ ] `GET /authors/search`, `GET /authors/{id}/papers`
-- [ ] Tests with mocked APIs
+- [x] `AuthorDiscoveryService` with OpenAlex author search + works (`app/services/author_discovery.py`)
+- [x] Optional Semantic Scholar author lookup (parallel, deduped by name)
+- [x] `GET /authors/search`, `GET /authors/{id}/papers` (`app/api/v1/endpoints/authors.py`)
+- [x] Pydantic schemas: `AuthorResult`, `AuthorSearchResponse`, `AuthorPaper`, `AuthorPapersResponse` (`app/schemas/authors.py`)
+- [x] Tests with mocked APIs — 6 tests, all passing (`tests/test_authors.py`)
 
 ### Phase 3.2 — Style blueprint
 
