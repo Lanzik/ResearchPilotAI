@@ -1,10 +1,11 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import agents, authors, collections, discovery, orchestrator
+from app.api.v1.endpoints import agents, authors, blueprints, collections, discovery, orchestrator
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(discovery.router)
 api_router.include_router(agents.router)
 api_router.include_router(authors.router)
+api_router.include_router(blueprints.router)
 api_router.include_router(collections.router)
 api_router.include_router(orchestrator.router)

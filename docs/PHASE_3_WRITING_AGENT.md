@@ -121,11 +121,13 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 - [x] Pydantic schemas: `AuthorResult`, `AuthorSearchResponse`, `AuthorPaper`, `AuthorPapersResponse` (`app/schemas/authors.py`)
 - [x] Tests with mocked APIs — 6 tests, all passing (`tests/test_authors.py`)
 
-### Phase 3.2 — Style blueprint
+### Phase 3.2 — Style blueprint ✅
 
-- [ ] `StyleBlueprintAgent` — analyze selected papers (abstracts + titles)
-- [ ] `POST /blueprints/style`, `GET /blueprints/style/{id}`
-- [ ] In-memory `BlueprintStore`
+- [x] `StyleBlueprintAgent` — analyses titles + abstracts; uses LLM when available, heuristic fallback otherwise (`app/agents/style_blueprint_agent.py`)
+- [x] `POST /blueprints/style` — create blueprint from paper list; `GET /blueprints/style/{id}` — retrieve by UUID (`app/api/v1/endpoints/blueprints.py`)
+- [x] In-memory `BlueprintStore` with create/get/delete/list (`app/services/blueprint_store.py`)
+- [x] Pydantic schemas: `StyleBlueprintCreate`, `StyleBlueprintResponse`, `PaperInput` (`app/schemas/blueprints.py`)
+- [x] 7 tests — API, store CRUD, agent heuristic, error cases; 20 total tests pass (`tests/test_blueprints.py`)
 
 ### Phase 3.3 — Paper blueprint
 
