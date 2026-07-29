@@ -21,6 +21,35 @@ class StyleBlueprintCreate(BaseModel):
     papers: list[PaperInput] = Field(..., min_length=1, description="Papers to analyse")
 
 
+class SectionBriefSchema(BaseModel):
+    name: str
+    brief: str
+    word_target: int = 0
+
+
+class PaperBlueprintCreate(BaseModel):
+    style_blueprint_id: str = Field("", description="UUID of the StyleBlueprint to align with")
+    style_blueprint: dict = Field(
+        default_factory=dict,
+        description="Inline style blueprint dict (used when style_blueprint_id is not stored server-side)",
+    )
+    author_name: str = Field("", description="Author whose style to emulate")
+    topic: str = Field(..., min_length=3, description="Paper topic or research question")
+    claims: list[str] = Field(default_factory=list, description="Key claims or contributions")
+    target_venue: str = Field("", description="Target conference or journal (optional)")
+
+
+class PaperBlueprintResponse(BaseModel):
+    blueprint_id: str
+    style_blueprint_id: str
+    author_name: str
+    topic: str
+    claims: list[str]
+    target_venue: str
+    sections: list[SectionBriefSchema]
+    metadata: dict = {}
+
+
 class StyleBlueprintResponse(BaseModel):
     blueprint_id: str
     author_id: str

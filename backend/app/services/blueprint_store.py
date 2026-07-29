@@ -6,6 +6,25 @@ from typing import Any
 
 
 @dataclass
+class SectionBrief:
+    name: str
+    brief: str
+    word_target: int = 0
+
+
+@dataclass
+class PaperBlueprint:
+    id: str
+    style_blueprint_id: str
+    author_name: str
+    topic: str
+    claims: list[str]
+    target_venue: str
+    sections: list[SectionBrief]
+    metadata: dict[str, Any] = field(default_factory=dict, repr=False)
+
+
+@dataclass
 class StyleBlueprint:
     id: str
     author_id: str
@@ -48,5 +67,31 @@ class BlueprintStore:
         return False
 
 
-# Singleton used by the API layer — same lifetime as the server process.
+class PaperBlueprintStore:
+    """In-memory store for paper blueprints (outlines)."""
+
+    def __init__(self) -> None:
+        self._store: dict[str, PaperBlueprint] = {}
+
+    def create(self, blueprint: PaperBlueprint) -> PaperBlueprint:
+        if not blueprint.id:
+            blueprint.id = str(uuid.uuid4())
+        self._store[blueprint.id] = blueprint
+        return blueprint
+
+    def get(self, blueprint_id: str) -> PaperBlueprint | None:
+        return self._store.get(blueprint_id)
+
+    def list_all(self) -> list[PaperBlueprint]:
+        return list(self._store.values())
+
+    def delete(self, blueprint_id: str) -> bool:
+        if blueprint_id in self._store:
+            del self._store[blueprint_id]
+            return True
+        return False
+
+
+# Singletons — same lifetime as the server process.
 blueprint_store = BlueprintStore()
+paper_blueprint_store = PaperBlueprintStore()

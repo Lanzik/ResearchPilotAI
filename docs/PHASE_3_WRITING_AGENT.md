@@ -129,10 +129,13 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 - [x] Pydantic schemas: `StyleBlueprintCreate`, `StyleBlueprintResponse`, `PaperInput` (`app/schemas/blueprints.py`)
 - [x] 7 tests — API, store CRUD, agent heuristic, error cases; 20 total tests pass (`tests/test_blueprints.py`)
 
-### Phase 3.3 — Paper blueprint
+### Phase 3.3 — Paper blueprint ✅
 
-- [ ] `WritingAgent` outline mode — topic + style blueprint → section briefs
-- [ ] `POST /blueprints/paper`, `GET /blueprints/paper/{id}`
+- [x] `WritingAgent` outline mode — topic + optional style blueprint → `SectionBrief` list; LLM prompt when available, heuristic fallback otherwise (`app/agents/writing_agent.py`)
+- [x] `PaperBlueprint` dataclass + `PaperBlueprintStore` in-memory store (`app/services/blueprint_store.py`)
+- [x] `POST /blueprints/paper` — create paper outline (201); `GET /blueprints/paper/{id}` — retrieve by UUID (`app/api/v1/endpoints/blueprints.py`)
+- [x] Pydantic schemas: `PaperBlueprintCreate`, `PaperBlueprintResponse`, `SectionBriefSchema` (`app/schemas/blueprints.py`)
+- [x] 9 tests — API create/get/404, store CRUD, agent heuristic with/without style blueprint, missing topic error, store persistence; 29 total tests pass (`tests/test_paper_blueprints.py`)
 
 ### Phase 3.4 — Guided drafting
 

@@ -5,14 +5,36 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.agents.base import AgentContext
 from app.agents.llm import get_llm
 from app.agents.style_blueprint_agent import StyleBlueprintAgent
-from app.schemas.blueprints import StyleBlueprintCreate, StyleBlueprintResponse
-from app.services.blueprint_store import BlueprintStore, blueprint_store
+from app.agents.writing_agent import WritingAgent
+from app.schemas.blueprints import (
+    PaperBlueprintCreate,
+    PaperBlueprintResponse,
+    SectionBriefSchema,
+    StyleBlueprintCreate,
+    StyleBlueprintResponse,
+)
+from app.services.blueprint_store import (
+    BlueprintStore,
+    PaperBlueprintStore,
+    blueprint_store,
+    paper_blueprint_store,
+)
 
 router = APIRouter(prefix="/blueprints", tags=["blueprints"])
 
 
 def get_blueprint_store() -> BlueprintStore:
     return blueprint_store
+
+
+def get_paper_blueprint_store() -> PaperBlueprintStore:
+    return paper_blueprint_store
+
+
+def get_writing_agent(
+    store: PaperBlueprintStore = Depends(get_paper_blueprint_store),
+) -> WritingAgent:
+    return WritingAgent(llm=get_llm(), store=store)
 
 
 def get_style_blueprint_agent(
@@ -73,5 +95,64 @@ def get_style_blueprint(
         citation_style_notes=bp.citation_style_notes,
         sample_phrases=bp.sample_phrases,
         keywords=bp.keywords,
+        metadata=bp.metadata,
+    )
+
+
+# ------------------------------------------------------------------ #
+# Paper blueprint (outline)                                           #
+# ------------------------------------------------------------------ #
+
+@router.post("/paper", response_model=PaperBlueprintResponse, status_code=201)
+def create_paper_blueprint(
+    request: PaperBlueprintCreate,
+    agent: WritingAgent = Depends(get_writing_agent),
+) -> PaperBlueprintResponse:
+    """Generate a paper outline aligned with an author's style blueprint."""
+    context = AgentContext(
+        query=request.topic,
+        data={
+            "topic": request.topic,
+            "claims": request.claims,
+            "target_venue": request.target_venue,
+            "author_name": request.author_name,
+            "style_blueprint_id": request.style_blueprint_id,
+            "style_blueprint": request.style_blueprint,
+        },
+    )
+    result = agent.run(context)
+    bp = result.output["blueprint"]
+    return PaperBlueprintResponse(
+        blueprint_id=result.output["blueprint_id"],
+        style_blueprint_id=bp["style_blueprint_id"],
+        author_name=bp["author_name"],
+        topic=bp["topic"],
+        claims=bp["claims"],
+        target_venue=bp["target_venue"],
+        sections=[SectionBriefSchema(**s) for s in bp["sections"]],
+        metadata=bp.get("metadata", {}),
+    )
+
+
+@router.get("/paper/{blueprint_id}", response_model=PaperBlueprintResponse)
+def get_paper_blueprint(
+    blueprint_id: str,
+    store: PaperBlueprintStore = Depends(get_paper_blueprint_store),
+) -> PaperBlueprintResponse:
+    """Retrieve a previously created paper blueprint by ID."""
+    bp = store.get(blueprint_id)
+    if bp is None:
+        raise HTTPException(status_code=404, detail=f"Paper blueprint '{blueprint_id}' not found.")
+    return PaperBlueprintResponse(
+        blueprint_id=bp.id,
+        style_blueprint_id=bp.style_blueprint_id,
+        author_name=bp.author_name,
+        topic=bp.topic,
+        claims=bp.claims,
+        target_venue=bp.target_venue,
+        sections=[
+            SectionBriefSchema(name=s.name, brief=s.brief, word_target=s.word_target)
+            for s in bp.sections
+        ],
         metadata=bp.metadata,
     )
