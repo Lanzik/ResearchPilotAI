@@ -567,15 +567,19 @@ async function streamSectionDraft() {
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        await consumeSimpleStream(response, chunk => {
+        const draftResult = await consumeSimpleStream(response, chunk => {
             elements.draftEditor.value += chunk;
         });
-        state.latestDraft = {
+        state.latestDraft = draftResult || {
             paper_blueprint_id: state.paperBlueprint.blueprint_id,
             section_name: sectionName,
             content: elements.draftEditor.value,
         };
-        renderDraftReferencesFromEditor();
+        if (draftResult?.references?.length) {
+            renderDraftReferences(draftResult);
+        } else {
+            renderDraftReferencesFromEditor(draftResult?.metadata);
+        }
     } catch (err) {
         elements.draftEditor.value = err.message || 'Draft generation failed.';
     } finally {
@@ -612,9 +616,13 @@ async function reviseCurrentDraft() {
     }
 }
 
-function renderDraftReferencesFromEditor() {
+function renderDraftReferencesFromEditor(metadata = null) {
     if (!state.paperBlueprint || !elements.draftEditor) return;
-    const references = state.paperBlueprint.reference_papers || [];
+    const selectedReferences = state.latestDraft?.metadata?.selected_reference_ids?.length
+        ? (state.paperBlueprint.reference_papers || []).filter(ref =>
+            state.latestDraft.metadata.selected_reference_ids.includes(ref.paper_id)
+        )
+        : (state.paperBlueprint.reference_papers || []);
     const citedNumbers = Array.from(
         new Set(
             (elements.draftEditor.value.match(/\[(\d+)\]/g) || [])
@@ -622,19 +630,28 @@ function renderDraftReferencesFromEditor() {
                 .filter(Number.isFinite)
         )
     ).sort((a, b) => a - b);
-    const citedReferences = citedNumbers.map(number => references[number - 1]).filter(Boolean);
+    const citedReferences = citedNumbers.map(number => selectedReferences[number - 1]).filter(Boolean);
     renderDraftReferences({
         citations: citedReferences.map(ref => ref.paper_id),
         references: citedReferences,
+        metadata: metadata || state.latestDraft?.metadata || null,
     });
 }
 
 function renderDraftReferences(draft) {
     const references = draft?.references || [];
+    const metadata = draft?.metadata || null;
     if (elements.draftCitationsSummary) {
+        const selectedCount = metadata?.selected_reference_count;
+        const totalCount = metadata?.total_reference_count;
+        const poolLine = selectedCount && totalCount
+            ? `Using ${selectedCount} section-relevant references from a corpus of ${totalCount}. `
+            : '';
         elements.draftCitationsSummary.textContent = references.length
-            ? `${references.length} references cited in this section`
-            : 'No inline citations detected yet';
+            ? `${poolLine}${references.length} references cited in this section`
+            : poolLine
+                ? `${poolLine}No inline citations detected yet`
+                : 'No inline citations detected yet';
     }
     if (!elements.draftReferencesPanel) return;
     if (!references.length) {
@@ -1059,6 +1076,7 @@ async function consumeSimpleStream(response, onChunk) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let result = null;
     while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -1071,11 +1089,13 @@ async function consumeSimpleStream(response, onChunk) {
             try {
                 const event = JSON.parse(line.slice(6));
                 if (event.type === 'chunk') onChunk(event.chunk || '');
+                if (event.type === 'result') result = event.draft || null;
             } catch (err) {
                 console.warn('Stream parse error:', err);
             }
         }
     }
+    return result;
 }
 
 function renderCollectionTabPanel(tab) {

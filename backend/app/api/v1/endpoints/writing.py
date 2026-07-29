@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from app.agents.base import AgentContext
 from app.agents.llm import get_llm
-from app.agents.writing_agent import WritingAgent
+from app.agents.writing_agent import WritingAgent, select_relevant_references
 from app.schemas.blueprints import DraftRequest, DraftResponse, ReviseRequest
 from app.services.blueprint_store import PaperBlueprintStore, paper_blueprint_store
 from app.services.draft_store import DraftStore, SectionDraft, draft_store
@@ -42,13 +42,38 @@ def _draft_to_response(draft: SectionDraft) -> DraftResponse:
     )
 
 
-def _build_context(paper_bp, section_name: str, existing_text: str = "") -> AgentContext:
+def _select_section_references(paper_bp, section) -> list[dict]:
+    all_references = [_reference_to_dict(paper) for paper in paper_bp.reference_papers]
+    return select_relevant_references(
+        all_references,
+        topic=paper_bp.topic,
+        section_name=section.name,
+        section_brief=section.brief,
+    )
+
+
+def _reference_metadata(selected_references: list[dict], total_count: int) -> dict:
+    return {
+        "selected_reference_count": len(selected_references),
+        "total_reference_count": total_count,
+        "selected_reference_ids": [reference.get("paper_id", "") for reference in selected_references],
+    }
+
+
+def _build_context(
+    paper_bp,
+    section_name: str,
+    existing_text: str = "",
+    draft_text: str = "",
+    feedback: str = "",
+) -> AgentContext:
     section = next((s for s in paper_bp.sections if s.name == section_name), None)
     if section is None:
         raise HTTPException(
             status_code=404,
             detail=f"Section '{section_name}' not found in paper blueprint '{paper_bp.id}'.",
         )
+    selected_references = _select_section_references(paper_bp, section)
     return AgentContext(
         query=paper_bp.topic,
         data={
@@ -59,7 +84,9 @@ def _build_context(paper_bp, section_name: str, existing_text: str = "") -> Agen
             "section_name": section.name,
             "section_brief": section.brief,
             "existing_text": existing_text,
-            "reference_papers": [_reference_to_dict(paper) for paper in paper_bp.reference_papers],
+            "draft_text": draft_text,
+            "feedback": feedback,
+            "reference_papers": selected_references,
         },
     )
 
@@ -128,10 +155,10 @@ def draft_section_stream(
         raise HTTPException(status_code=404, detail="Paper blueprint not found.")
 
     context = _build_context(paper_bp, request.section_name, existing_text=request.existing_text)
+    selected_references = context.get("reference_papers") or []
 
     def _save(content: str) -> SectionDraft:
-        references = [_reference_to_dict(reference) for reference in paper_bp.reference_papers]
-        citations, cited_references = _extract_citations(content, references)
+        citations, cited_references = _extract_citations(content, selected_references)
         return store.save(
             SectionDraft(
                 id="",
@@ -140,7 +167,10 @@ def draft_section_stream(
                 content=content,
                 citations=citations,
                 references=cited_references,
-                metadata={"mode": "draft"},
+                metadata={
+                    "mode": "draft",
+                    **_reference_metadata(selected_references, len(paper_bp.reference_papers)),
+                },
             )
         )
 
@@ -163,24 +193,15 @@ def revise_section(
     if paper_bp is None:
         raise HTTPException(status_code=404, detail="Paper blueprint not found.")
 
-    section = next((s for s in paper_bp.sections if s.name == request.section_name), None)
-    if section is None:
-        raise HTTPException(status_code=404, detail=f"Section '{request.section_name}' not found.")
-
-    context = AgentContext(
-        query=paper_bp.topic,
-        data={
-            "topic": paper_bp.topic,
-            "section_name": request.section_name,
-            "draft_text": request.draft_text,
-            "feedback": request.feedback,
-            "style_blueprint_id": paper_bp.style_blueprint_id,
-            "reference_papers": [_reference_to_dict(paper) for paper in paper_bp.reference_papers],
-        },
+    context = _build_context(
+        paper_bp,
+        request.section_name,
+        draft_text=request.draft_text,
+        feedback=request.feedback,
     )
+    selected_references = context.get("reference_papers") or []
     revised = "".join(agent.revise_section_stream(context))
-    references = [_reference_to_dict(reference) for reference in paper_bp.reference_papers]
-    citations, cited_references = _extract_citations(revised, references)
+    citations, cited_references = _extract_citations(revised, selected_references)
     draft = store.save(
         SectionDraft(
             id="",
@@ -189,7 +210,11 @@ def revise_section(
             content=revised,
             citations=citations,
             references=cited_references,
-            metadata={"mode": "revision", "feedback": request.feedback},
+            metadata={
+                "mode": "revision",
+                "feedback": request.feedback,
+                **_reference_metadata(selected_references, len(paper_bp.reference_papers)),
+            },
         )
     )
     return _draft_to_response(draft)

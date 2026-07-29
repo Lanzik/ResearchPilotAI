@@ -8,6 +8,7 @@ Also supports section drafting and revision for guided writing.
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -34,6 +35,22 @@ _DEFAULT_SECTIONS = [
     "Discussion",
     "Conclusion",
 ]
+
+# Max references passed to draft/revise prompts for a single section.
+MAX_SECTION_REFS = 5
+
+# Title keywords that boost relevance for common section types.
+_SECTION_TITLE_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "related work": ("survey", "review", "prior", "baseline", "comparison", "related"),
+    "background": ("survey", "overview", "introduction", "foundation"),
+    "method": ("method", "architecture", "model", "approach", "algorithm", "framework", "network"),
+    "methods": ("method", "architecture", "model", "approach", "algorithm", "framework"),
+    "experiments": ("experiment", "evaluation", "benchmark", "dataset", "empirical"),
+    "evaluation": ("experiment", "evaluation", "benchmark", "dataset", "empirical"),
+    "results": ("result", "evaluation", "benchmark", "performance", "accuracy"),
+    "discussion": ("analysis", "limitation", "implication"),
+    "introduction": ("problem", "motivation", "gap"),
+}
 
 # Approximate word targets per section (used in heuristic mode).
 _WORD_TARGETS: dict[str, int] = {
@@ -463,6 +480,51 @@ class WritingAgent(BaseAgent):
 # ---------------------------------------------------------------------- #
 # Helpers                                                                 #
 # ---------------------------------------------------------------------- #
+
+def _tokenize(text: str) -> set[str]:
+    return {token.lower() for token in re.findall(r"[a-zA-Z]{3,}", text or "")}
+
+
+def select_relevant_references(
+    references: list[dict[str, Any]],
+    *,
+    topic: str,
+    section_name: str,
+    section_brief: str = "",
+    max_refs: int = MAX_SECTION_REFS,
+) -> list[dict[str, Any]]:
+    """Rank corpus references by section/topic relevance and return the top subset."""
+    if not references:
+        return []
+
+    topic_tokens = _tokenize(topic)
+    brief_tokens = _tokenize(section_brief)
+    section_key = (section_name or "").strip().lower()
+    section_keywords = _SECTION_TITLE_KEYWORDS.get(section_key, ())
+
+    scored: list[tuple[float, int, dict[str, Any]]] = []
+    for index, paper in enumerate(references):
+        title = paper.get("title") or ""
+        title_lower = title.lower()
+        title_tokens = _tokenize(title)
+
+        score = 0.0
+        score += 2.0 * len(topic_tokens & title_tokens)
+        score += 1.5 * len(brief_tokens & title_tokens)
+        for keyword in section_keywords:
+            if keyword in title_lower:
+                score += 3.0
+        for token in brief_tokens:
+            if len(token) >= 5 and token in title_lower:
+                score += 2.5
+        if section_key in {"related work", "background"}:
+            score += 0.5
+
+        scored.append((score, index, paper))
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [paper for _, _, paper in scored[:max_refs]]
+
 
 def _parse_sections_json(content: str) -> list[SectionBrief] | None:
     text = content.strip()

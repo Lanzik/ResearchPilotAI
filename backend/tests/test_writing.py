@@ -4,6 +4,7 @@ import uuid
 
 from fastapi.testclient import TestClient
 
+from app.agents.writing_agent import select_relevant_references
 from app.api.v1.endpoints.writing import (
     get_draft_store,
     get_paper_blueprint_store,
@@ -104,6 +105,113 @@ def test_stream_draft_section():
         assert "First sentence with citation [1]." in body
         assert "Second sentence." in body
         assert "Attention Is All You Need" in body
+    finally:
+        app.dependency_overrides.clear()
+
+
+CORPUS_REFERENCES = [
+    {
+        "paper_id": "openalex:W001",
+        "title": "Attention Is All You Need",
+        "authors": ["Jane Researcher"],
+        "year": 2017,
+        "url": "https://example.com/attention",
+    },
+    {
+        "paper_id": "openalex:W002",
+        "title": "Efficient Attention Architecture for Long Documents",
+        "authors": ["Jane Researcher"],
+        "year": 2023,
+        "url": "https://example.com/efficient",
+    },
+    {
+        "paper_id": "openalex:W003",
+        "title": "Survey of Prior Work in Document Modeling",
+        "authors": ["Jane Researcher"],
+        "year": 2020,
+        "url": "https://example.com/survey",
+    },
+    {
+        "paper_id": "openalex:W004",
+        "title": "Benchmark Evaluation on Long-Context NLP Datasets",
+        "authors": ["Jane Researcher"],
+        "year": 2022,
+        "url": "https://example.com/benchmark",
+    },
+]
+
+
+def test_select_relevant_references_prefers_method_papers():
+    selected = select_relevant_references(
+        CORPUS_REFERENCES,
+        topic="Efficient attention for long documents",
+        section_name="Method",
+        section_brief="Describe the proposed architecture.",
+    )
+    assert selected[0]["paper_id"] == "openalex:W002"
+
+
+def test_select_relevant_references_prefers_surveys_for_related_work():
+    selected = select_relevant_references(
+        CORPUS_REFERENCES,
+        topic="Efficient attention for long documents",
+        section_name="Related Work",
+        section_brief="Survey prior work and identify the gap.",
+    )
+    assert selected[0]["paper_id"] == "openalex:W003"
+
+
+def test_select_relevant_references_prefers_benchmarks_for_experiments():
+    selected = select_relevant_references(
+        CORPUS_REFERENCES,
+        topic="Efficient attention for long documents",
+        section_name="Experiments",
+        section_brief="Evaluate on standard benchmarks.",
+    )
+    assert selected[0]["paper_id"] == "openalex:W004"
+
+
+def test_stream_draft_section_uses_section_relevant_references():
+    paper_bp = PaperBlueprint(
+        id=PAPER_BLUEPRINT_ID,
+        style_blueprint_id="style-123",
+        author_name="Jane Researcher",
+        topic="Efficient attention for long documents",
+        claims=["Linear time complexity"],
+        target_venue="NeurIPS",
+        sections=[
+            SectionBrief(name="Method", brief="Describe the proposed architecture.", word_target=800),
+        ],
+        reference_papers=[
+            ReferencePaper(**{**ref, "authors": ref["authors"]})
+            for ref in CORPUS_REFERENCES
+        ],
+    )
+
+    class _MultiRefPaperStore:
+        def get(self, blueprint_id: str):
+            if blueprint_id == PAPER_BLUEPRINT_ID:
+                return paper_bp
+            return None
+
+    store = DraftStore()
+    app.dependency_overrides[get_paper_blueprint_store] = lambda: _MultiRefPaperStore()
+    app.dependency_overrides[get_writing_agent] = lambda: _MockWritingAgent()
+    app.dependency_overrides[get_draft_store] = lambda: store
+    try:
+        with client.stream(
+            "POST",
+            "/api/v1/writing/draft/stream",
+            json={"paper_blueprint_id": PAPER_BLUEPRINT_ID, "section_name": "Method"},
+        ) as response:
+            assert response.status_code == 200
+            body = response.read().decode()
+        assert '"selected_reference_count": 4' in body or '"selected_reference_count":4' in body.replace(" ", "")
+        latest = store.get_latest(PAPER_BLUEPRINT_ID, "Method")
+        assert latest is not None
+        assert latest.metadata["selected_reference_count"] == 4
+        assert latest.metadata["total_reference_count"] == 4
+        assert latest.references[0]["paper_id"] == "openalex:W002"
     finally:
         app.dependency_overrides.clear()
 
