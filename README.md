@@ -3,18 +3,19 @@
 **Branch:** `feature/writing-agent`  
 **Worktree:** `ResearchPilot-writing-agent`
 
-Author-centric research writing: fetch an author's corpus, learn their style and structure, build a paper blueprint, and get guided help drafting sections.
+Author-centric research writing: fetch an author's corpus, learn their style and structure, attach a separate citation set from any authors, build a paper blueprint, and draft/revise sections with inline references.
 
 ## What this phase does
 
 | Step | Capability | Status |
 |------|------------|--------|
-| 1 | **Author lookup** — find author by name across OpenAlex, Semantic Scholar, arXiv | Planned |
-| 2 | **Author corpus** — fetch and rank papers by a specific author | Planned |
-| 3 | **Style blueprint** — extract writing patterns, section structure, tone from corpus | Planned |
-| 4 | **Paper blueprint** — outline a new paper inspired by the author's style | Planned |
-| 5 | **Guided writing** — section-by-section drafting with author-style grounding | Planned |
-| 6 | **Revision** — refine sections against blueprint and related papers | Planned |
+| 1 | **Author lookup** — find author by name across OpenAlex / Semantic Scholar | Done |
+| 2 | **Author corpus** — fetch and select papers by a specific author | Done |
+| 3 | **Style blueprint** — extract writing patterns, section structure, tone from corpus | Done |
+| 4 | **Citation reference set** — attach papers from topic search and/or other authors (separate from style) | Done |
+| 5 | **Paper blueprint** — outline a new paper inspired by the author's style | Done |
+| 6 | **Guided writing** — section-by-section drafting with numbered citations | Done |
+| 7 | **Revision** — refine sections against feedback and allowed references | Done |
 
 ## Phase overview
 
@@ -22,17 +23,17 @@ Author-centric research writing: fetch an author's corpus, learn their style and
 |-------|--------|--------------|
 | 1 | `feature/agentic-search` | Multi-round search + global post-search synthesis |
 | 2 | `feature/paper-rag` | Search → select papers → metadata → synthesis → chat |
-| 3 | `feature/writing-agent` (this) | Author corpus → style blueprint → guided paper writing |
+| 3 | `feature/writing-agent` (this) | Author style + separate citations → outline → guided drafting |
 
-Phase 3 builds on Phase 2 discovery, collections, and RAG. It adds an **author-first** workflow for learning from a researcher’s published work and applying that style to new drafts.
+Phase 3 builds on Phase 2 discovery, collections, and RAG. Style learning (author X) and citations (authors Y/Z/M or search hits) are independent.
 
 ## Documentation
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
 | [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope, architecture, milestones |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Phase 2 UI (reference until Phase 3 UI ships) |
-| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints (Phase 2 + new writing endpoints) |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Writing Studio + collections UI |
+| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints (authors, blueprints, writing) |
 | [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | System layout, worktrees |
 | [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup, tests, extending the codebase |
@@ -70,5 +71,3 @@ Use port **8002/3002** so Phase 1 (8000/3000) and Phase 2 (8001/3001) can run in
 cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
-
-Inherited Phase 2 test suite — writing-agent tests to be added.

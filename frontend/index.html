@@ -133,7 +133,7 @@
                         Search Authors
                     </button>
                 </div>
-                <p class="mt-2 text-xs text-slate-500">Search authors first, choose the best match, then fetch that author’s paper corpus. You can still click an author button in any paper card as a shortcut.</p>
+                <p class="mt-2 text-xs text-slate-500">Search authors first, choose the best match, then fetch that author’s paper corpus. Topic search results stay available above/below for citations — loading a corpus does not replace them.</p>
                 <div id="authorSearchResults" class="mt-4"></div>
                 <div id="authorCorpusResults" class="mt-4"></div>
             </section>
@@ -154,9 +154,8 @@
                         Create Blueprint
                     </button>
                 </div>
-                <p class="text-xs text-slate-500 mb-3">The blueprint uses your selected corpus papers when available, otherwise it falls back to the first papers in the fetched corpus.</p>
+                <p class="text-xs text-slate-500 mb-3">The blueprint uses your selected corpus papers when available, otherwise it falls back to the first papers in the fetched corpus. Style learning is separate from citations.</p>
                 <div id="blueprintCorpusSummary" class="mb-3"></div>
-                <div id="referenceSetSummary" class="mb-3"></div>
                 <div id="blueprintOutput" class="text-sm text-slate-600">
                     <p class="text-slate-500">Blueprint output will appear here with voice profile, section plan, and writing guidelines.</p>
                 </div>
@@ -166,6 +165,20 @@
                 <div class="mb-3">
                     <h3 class="text-lg font-semibold text-slate-900">Writing studio</h3>
                     <p class="text-sm text-slate-500">Turn a style blueprint into a paper outline, then draft and revise sections with streaming output.</p>
+                </div>
+                <div class="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3 mb-3">
+                        <div>
+                            <h4 class="text-sm font-semibold text-slate-900">Citation reference set</h4>
+                            <p class="text-xs text-slate-500 mt-1">Separate from style. Add papers from topic search selections and/or any author corpus.</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button id="addSearchRefsBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-medium">Add selected search papers</button>
+                            <button id="addCorpusRefsBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-medium">Add selected corpus papers</button>
+                            <button id="clearRefsBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-medium">Clear</button>
+                        </div>
+                    </div>
+                    <div id="referenceSetSummary"></div>
                 </div>
                 <div class="grid lg:grid-cols-2 gap-4 mb-4">
                     <input id="paperTopicInput" type="text" placeholder="Paper topic, e.g. Efficient attention for long documents" class="px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500">

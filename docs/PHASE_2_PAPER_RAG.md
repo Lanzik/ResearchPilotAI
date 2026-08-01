@@ -38,8 +38,8 @@ Phase 2 extends Phase 1 agentic search with a **select-then-analyze** workflow. 
 └────────────────────────────┬────────────────────────────────────┘
                              │ HTTP / SSE
 ┌────────────────────────────▼────────────────────────────────────┐
-│  FastAPI                                                          │
-│  /agents/*   /collections/*   /orchestrator/*   /discovery/*      │
+│  FastAPI                                                        │
+│  /agents/*   /collections/*   /orchestrator/*   /discovery/*    │
 └────────────────────────────┬────────────────────────────────────┘
                              │
      ┌───────────────────────┼───────────────────────┐

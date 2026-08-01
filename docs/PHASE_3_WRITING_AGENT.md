@@ -26,11 +26,16 @@ Phase 3 adds an **author-centric writing workflow**. The user names a researcher
    a. Section structure tendencies
    b. Writing tone and phrasing patterns
    c. Typical argument flow and contribution framing
-4. Define new paper intent (topic, claims, target venue optional)
-5. Generate paper blueprint (outline with section briefs)
-6. Draft sections one-by-one with streaming output
-7. Revise sections; export draft (Markdown)
+4. Build a separate citation reference set (not the style corpus):
+   a. Add papers from topic search multi-select (any authors)
+   b. And/or add papers from one or more author corpora
+5. Define new paper intent (topic, claims, target venue optional)
+6. Generate paper blueprint (outline with section briefs + attached references)
+7. Draft sections one-by-one with streaming output and inline citations
+8. Revise sections; export draft (Markdown)
 ```
+
+**Design note:** Style corpus (author X) and citation references (authors Y/Z/M or search hits) are independent. Creating a style blueprint does **not** auto-fill the citation pool; references are attached explicitly before/when creating the paper blueprint.
 
 ## Architecture (planned)
 
@@ -151,12 +156,14 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 - [x] Corpus selection + blueprint preview with selected-paper summary and stored style blueprint rendering
 - [x] Paper intent form + section editor with streaming draft generation and revision controls
 - [x] Sidebar navigation/toggles extended with a dedicated Writing Studio panel
-- [x] Frontend JS syntax verified with `node --check`; backend regression suite still passes (`35 passed`)
+- [x] Separate **Citation reference set** (search + multi-author corpus) from style corpus; topic search preserved when loading an author
+- [x] Draft references panel shows numbered `allowed_references` and undefined citation markers
+- [x] Frontend JS syntax verified with `node --check`; writing/blueprint regression tests pass
 
 ### Phase 3.6 — Docs & orchestrator
 
-- [ ] Extend CrewAI orchestrator with `author_write` workflow (optional)
-- [ ] USER_GUIDE, API.md updates for Phase 3
+- [x] USER_GUIDE and API.md updated for Phase 3 writing + citation workflow
+- [ ] Extend CrewAI orchestrator with `author_write` workflow (optional / deferred)
 
 ## Dependencies on Phase 2
 
@@ -170,11 +177,12 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 ## Design principles
 
 1. **Author-first, not search-first** — corpus drives style; user topic drives content.
-2. **Abstracts for MVP** — no PDF parsing; same constraint as Phase 2.
-3. **Explicit blueprints** — style and structure are inspectable before drafting.
-4. **Streaming drafts** — section generation uses SSE like synthesis/chat.
-5. **In-memory stores** — no database required for MVP.
-6. **Reuse agents** — new agents wrap existing LLM and discovery layers.
+2. **Style ≠ citations** — style corpus and citation reference set are independent.
+3. **Abstracts for MVP** — no PDF parsing; same constraint as Phase 2.
+4. **Explicit blueprints** — style and structure are inspectable before drafting.
+5. **Streaming drafts** — section generation uses SSE like synthesis/chat.
+6. **In-memory stores** — no database required for MVP.
+7. **Reuse agents** — new agents wrap existing LLM and discovery layers.
 
 ## Ports
 
@@ -188,5 +196,7 @@ AuthorDiscoveryService  BlueprintStore         PaperDraftStore
 
 - [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — inherited baseline
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — worktrees and system layout
-- [AGENTS.md](./AGENTS.md) — existing agents (to be extended)
+- [AGENTS.md](./AGENTS.md) — agents including style + writing
+- [USER_GUIDE.md](./USER_GUIDE.md) — Writing Studio usage
+- [API.md](./API.md) — authors, blueprints, writing endpoints
 - [DEVELOPER.md](./DEVELOPER.md) — setup and contribution guide

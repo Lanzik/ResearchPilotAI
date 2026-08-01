@@ -207,11 +207,69 @@ def test_stream_draft_section_uses_section_relevant_references():
             assert response.status_code == 200
             body = response.read().decode()
         assert '"selected_reference_count": 4' in body or '"selected_reference_count":4' in body.replace(" ", "")
+        assert "allowed_references" in body
         latest = store.get_latest(PAPER_BLUEPRINT_ID, "Method")
         assert latest is not None
         assert latest.metadata["selected_reference_count"] == 4
         assert latest.metadata["total_reference_count"] == 4
+        assert len(latest.metadata["allowed_references"]) == 4
         assert latest.references[0]["paper_id"] == "openalex:W002"
+        assert latest.references[0]["citation_number"] == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_stream_draft_accepts_reference_override_when_blueprint_empty():
+    empty_bp = PaperBlueprint(
+        id=PAPER_BLUEPRINT_ID,
+        style_blueprint_id="style-123",
+        author_name="Jane Researcher",
+        topic="Efficient attention for long documents",
+        claims=["Linear time complexity"],
+        target_venue="NeurIPS",
+        sections=[
+            SectionBrief(name="Introduction", brief="State the problem and gap.", word_target=600),
+        ],
+        reference_papers=[],
+    )
+
+    class _EmptyRefStore:
+        def get(self, blueprint_id: str):
+            if blueprint_id == PAPER_BLUEPRINT_ID:
+                return empty_bp
+            return None
+
+    store = DraftStore()
+    app.dependency_overrides[get_paper_blueprint_store] = lambda: _EmptyRefStore()
+    app.dependency_overrides[get_writing_agent] = lambda: _MockWritingAgent()
+    app.dependency_overrides[get_draft_store] = lambda: store
+    try:
+        with client.stream(
+            "POST",
+            "/api/v1/writing/draft/stream",
+            json={
+                "paper_blueprint_id": PAPER_BLUEPRINT_ID,
+                "section_name": "Introduction",
+                "reference_papers": [
+                    {
+                        "paper_id": "openalex:W999",
+                        "title": "External Survey Paper",
+                        "authors": ["Other Author"],
+                        "year": 2024,
+                        "url": "https://example.com/survey",
+                    }
+                ],
+            },
+        ) as response:
+            assert response.status_code == 200
+            body = response.read().decode()
+        assert "External Survey Paper" in body
+        latest = store.get_latest(PAPER_BLUEPRINT_ID, "Introduction")
+        assert latest is not None
+        assert latest.metadata["allowed_references"][0]["paper_id"] == "openalex:W999"
+        assert latest.references[0]["paper_id"] == "openalex:W999"
+        # Override is synced onto the blueprint for later drafts.
+        assert empty_bp.reference_papers[0].paper_id == "openalex:W999"
     finally:
         app.dependency_overrides.clear()
 

@@ -226,7 +226,43 @@ def test_writing_agent_heuristic_with_style_blueprint():
     # Blueprint pattern → should include Abstract and Introduction
     assert "Abstract" in section_names
     assert "Introduction" in section_names
-    assert bp["reference_papers"][0]["paper_id"] == "openalex:W001"
+    # Style corpus papers must not become citation references by default.
+    assert bp["reference_papers"] == []
+
+
+def test_writing_agent_keeps_style_and_references_separate():
+    """Explicit reference_papers win; style blueprint corpus is ignored for citations."""
+    from app.agents.base import AgentContext
+    from app.agents.llm import FakeLLM
+    from app.agents.writing_agent import WritingAgent
+
+    store = PaperBlueprintStore()
+    agent = WritingAgent(llm=FakeLLM(), store=store)
+    citation_refs = [
+        {
+            "paper_id": "openalex:W999",
+            "title": "Survey of Long-Context Models",
+            "authors": ["Other Author"],
+            "year": 2024,
+            "url": "https://example.com/survey",
+        }
+    ]
+    context = AgentContext(
+        query="Efficient attention for long documents",
+        data={
+            "topic": "Efficient attention for long documents",
+            "style_blueprint": SAMPLE_STYLE_BLUEPRINT,
+            "reference_papers": citation_refs,
+            "claims": ["Linear time complexity"],
+        },
+    )
+    result = agent.run(context)
+    bp = result.output["blueprint"]
+    assert len(bp["reference_papers"]) == 1
+    assert bp["reference_papers"][0]["paper_id"] == "openalex:W999"
+    assert bp["reference_papers"][0]["title"] == "Survey of Long-Context Models"
+    # Style author's corpus paper must not be mixed in.
+    assert all(ref["paper_id"] != "openalex:W001" for ref in bp["reference_papers"])
 
 
 def test_writing_agent_missing_topic():

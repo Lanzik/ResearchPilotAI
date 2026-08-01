@@ -1,6 +1,6 @@
 # Agents — Design and Behavior
 
-This document explains every agent, the CrewAI orchestrator, LLM calls, data flows, and key functions in Phase 2.
+This document explains every agent, the CrewAI orchestrator, LLM calls, data flows, and key functions across Phase 2 and Phase 3.
 
 ## Overview
 
@@ -399,6 +399,55 @@ Total: **2 LLM calls** (plan + follow-up batch).
 
 ---
 
+## Phase 3 agents
+
+Phase 3 adds author-style analysis and guided drafting. Style corpus and citation references are **separate**.
+
+```text
+AuthorDiscoveryService → StyleBlueprintAgent → WritingAgent (outline)
+                                              ↓
+                         reference_papers  →  draft / revise (SSE)
+```
+
+| Component | File | Role |
+|-----------|------|------|
+| `AuthorDiscoveryService` | `author_discovery.py` | Resolve author name; fetch author papers |
+| `StyleBlueprintAgent` | `style_blueprint_agent.py` | Tone, section patterns, phrasing from corpus |
+| `WritingAgent` | `writing_agent.py` | Paper outline, section draft stream, revision |
+| `BlueprintStore` / `PaperBlueprintStore` | `blueprint_store.py` | In-memory style + paper blueprints |
+| `DraftStore` | `draft_store.py` | In-memory section drafts with versioning |
+
+### StyleBlueprintAgent
+
+- Input: `author_id`, `author_name`, `papers[]` (titles/abstracts).
+- Output: stored style blueprint (`section_patterns`, `tone`, `contribution_framing`, `sample_phrases`, …).
+- Analyzed papers may be stored on the blueprint for audit; they are **not** the drafting citation pool.
+
+### WritingAgent
+
+| Mode | Method | Behavior |
+|------|--------|----------|
+| Outline | `run()` | Topic + style → `PaperBlueprint` sections |
+| Draft | `draft_section_stream()` | Streams one section; cites only `reference_papers` |
+| Revise | `revise_section_stream()` | Applies feedback; preserves valid `[n]` markers |
+
+`select_relevant_references()` ranks the citation corpus per section (topic/brief/keywords) before drafting.
+
+### Writing API metadata
+
+Draft/revise responses include `allowed_references` (defines `[1]`, `[2]`, …), cited `references`, and `unresolved_citations` when the text invents markers outside the pool. Optional request `reference_papers` overrides an empty blueprint corpus.
+
+### Phase 3 LLM call summary
+
+| Step | LLM? |
+|------|------|
+| Style blueprint | Yes (heuristic fallback) |
+| Paper outline | Yes (heuristic fallback) |
+| Section draft | Yes, streamed (heuristic fallback) |
+| Section revise | Yes, streamed (heuristic fallback) |
+
+---
+
 ## Testing without a real LLM
 
 ```bash
@@ -410,8 +459,9 @@ Tests use `FakeLLM`, mocked `PaperDiscoveryService`, and orchestrator tool fallb
 
 ## Related docs
 
-- [USER_GUIDE.md](./USER_GUIDE.md) — UI usage
+- [USER_GUIDE.md](./USER_GUIDE.md) — Writing Studio usage
 - [API.md](./API.md) — endpoint schemas
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — system layout
-- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — phase scope
+- [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 scope
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — Phase 2 baseline
 - [DEVELOPER.md](./DEVELOPER.md) — contributor guide

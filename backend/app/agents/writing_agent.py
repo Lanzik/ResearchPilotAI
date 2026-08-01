@@ -108,7 +108,7 @@ class WritingAgent(BaseAgent):
                 year=paper.get("year"),
                 url=paper.get("url"),
             )
-            for paper in (context.get("reference_papers") or style_bp_dict.get("reference_papers") or [])
+            for paper in (context.get("reference_papers") or [])
         ]
 
         sections = self._outline(
@@ -286,12 +286,18 @@ class WritingAgent(BaseAgent):
             else ""
         )
         references_block = ""
+        citation_instruction = (
+            "Do not invent citation markers; no reference list was provided for this section."
+        )
         if references:
             references_block = "Allowed references:\n" + "\n".join(
                 f"[{idx + 1}] {paper.get('authors', ['Unknown'])[0]} et al. "
                 f"\"{paper.get('title', 'Untitled')}\" ({paper.get('year') or 'n.d.'})"
                 for idx, paper in enumerate(references[:10])
             ) + "\n\n"
+            citation_instruction = (
+                "Use inline numeric citation markers like [1], [2] only from the allowed references list above."
+            )
         existing_block = f"\nExisting text to continue from:\n{existing_text}\n" if existing_text else ""
         return (
             "You are drafting one section of an academic paper.\n"
@@ -303,7 +309,7 @@ class WritingAgent(BaseAgent):
             f"{references_block}"
             f"{existing_block}\n"
             "Write a polished section draft in plain text only. Keep it coherent, specific, and aligned with the section brief. "
-            "Use inline numeric citation markers like [1], [2] only from the allowed references."
+            f"{citation_instruction}"
         )
 
     @staticmethod
@@ -317,11 +323,17 @@ class WritingAgent(BaseAgent):
     ) -> str:
         style_block = f"Tone: {style_bp.get('tone', '')}\n" if style_bp else ""
         references_block = ""
+        citation_instruction = (
+            "Do not invent new citation markers; no reference list was provided."
+        )
         if references:
             references_block = "Allowed references:\n" + "\n".join(
                 f"[{idx + 1}] {paper.get('title', 'Untitled')}"
                 for idx, paper in enumerate(references[:10])
             ) + "\n"
+            citation_instruction = (
+                "Preserve valid inline citations such as [1], [2] and only cite from the allowed references."
+            )
         return (
             "You are revising an academic paper section.\n"
             f"Topic: {topic}\n"
@@ -330,7 +342,7 @@ class WritingAgent(BaseAgent):
             f"{references_block}"
             f"Current draft:\n{draft_text}\n\n"
             f"Revision feedback:\n{feedback}\n\n"
-            "Return the improved section in plain text only. Preserve valid inline citations such as [1], [2] and only cite from the allowed references."
+            f"Return the improved section in plain text only. {citation_instruction}"
         )
 
     @staticmethod

@@ -67,6 +67,10 @@ class DraftRequest(BaseModel):
     paper_blueprint_id: str = Field(..., min_length=1, description="Paper blueprint UUID")
     section_name: str = Field(..., min_length=1, description="Section to draft")
     existing_text: str = Field("", description="Existing text to continue or replace")
+    reference_papers: list[ReferencePaperSchema] = Field(
+        default_factory=list,
+        description="Optional citation pool override (used when the paper blueprint has none or UI has a fresher set)",
+    )
 
 
 class ReviseRequest(BaseModel):
@@ -74,6 +78,10 @@ class ReviseRequest(BaseModel):
     section_name: str = Field(..., min_length=1, description="Section to revise")
     draft_text: str = Field(..., min_length=1, description="Current draft text")
     feedback: str = Field(..., min_length=1, description="Revision instructions")
+    reference_papers: list[ReferencePaperSchema] = Field(
+        default_factory=list,
+        description="Optional citation pool override",
+    )
 
 
 class DraftResponse(BaseModel):

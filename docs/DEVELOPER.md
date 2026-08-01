@@ -4,8 +4,8 @@
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
-| [USER_GUIDE.md](./USER_GUIDE.md) | End users | UI, search, collections, chat |
-| [AGENTS.md](./AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
+| [USER_GUIDE.md](./USER_GUIDE.md) | End users | Writing Studio, search, collections, chat |
+| [AGENTS.md](./AGENTS.md) | Developers | Phase 2 + Phase 3 agents, orchestrator, LLM calls |
 | [API.md](./API.md) | Integrators | REST/SSE endpoints and schemas |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Developers | Layout, worktrees, data flows |
 | [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope and status |

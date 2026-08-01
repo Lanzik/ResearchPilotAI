@@ -17,6 +17,7 @@ const state = {
     styleBlueprint: null,
     paperBlueprint: null,
     latestDraft: null,
+    referencePapers: [],
 };
 
 const elements = {
@@ -37,6 +38,9 @@ const elements = {
     blueprintBtn: document.getElementById('blueprintBtn'),
     blueprintCorpusSummary: document.getElementById('blueprintCorpusSummary'),
     referenceSetSummary: document.getElementById('referenceSetSummary'),
+    addSearchRefsBtn: document.getElementById('addSearchRefsBtn'),
+    addCorpusRefsBtn: document.getElementById('addCorpusRefsBtn'),
+    clearRefsBtn: document.getElementById('clearRefsBtn'),
     blueprintOutput: document.getElementById('blueprintOutput'),
     paperTopicInput: document.getElementById('paperTopicInput'),
     paperVenueInput: document.getElementById('paperVenueInput'),
@@ -212,9 +216,7 @@ async function searchAuthorPapers(authorName) {
     renderAuthorSearchResults();
     renderAuthorCorpus();
     updateBlueprintCorpusSummary();
-    state.streaming = false;
-    state.papersPage = 1;
-    state.selectedPaperKeys = new Set();
+    // Do not clear topic search results or selectedPaperKeys — those stay available for citations.
 
     try {
         const params = new URLSearchParams({ q: author, max_results: '10' });
@@ -229,7 +231,6 @@ async function searchAuthorPapers(authorName) {
         }
     } finally {
         setLoading(elements.authorSearchBtn, false);
-        updateSelectionUI();
     }
 }
 
@@ -276,21 +277,8 @@ async function loadAuthorCorpus(authorId, authorName) {
         const data = await response.json();
         state.authorCorpusPapers = data.papers || [];
         state.authorCorpusPapers.slice(0, 8).forEach(paper => state.selectedCorpusPaperIds.add(paper.paper_id));
-        state.currentSearchResults = state.authorCorpusPapers.map(paper => ({
-            ...paper,
-            source: paper.source,
-            metadata: { citation_count: paper.citation_count, ...(paper.metadata || {}) },
-        }));
-        state.lastAgenticSearch = {
-            query: `Author corpus: ${authorName}`,
-            planned_queries: [],
-            total_papers: state.currentSearchResults.length,
-            search_log: [],
-            follow_up_queries: [],
-            papers: state.currentSearchResults,
-            statusMessage: null,
-        };
-        renderSearchResults();
+        // Keep topic search (currentSearchResults / lastAgenticSearch) unchanged so
+        // multi-author search hits remain available for the citation reference set.
     } catch (err) {
         if (elements.authorCorpusResults) {
             showError(elements.authorCorpusResults, err.message || 'Failed to load author corpus.');
@@ -357,21 +345,84 @@ function updateBlueprintCorpusSummary() {
     `;
 }
 
-function renderReferenceSetSummary(referencePapers = []) {
+function toReferencePaper(paper) {
+    const paperId = paper.paper_id || paper.id || '';
+    return {
+        paper_id: paperId,
+        title: paper.title || 'Untitled',
+        authors: paper.authors || [],
+        year: paper.year || null,
+        url: paper.url || null,
+    };
+}
+
+function mergeReferencePapers(papers = []) {
+    const byId = new Map(
+        state.referencePapers.map(paper => [paper.paper_id || paper.title, paper])
+    );
+    papers.forEach(paper => {
+        const normalized = toReferencePaper(paper);
+        const key = normalized.paper_id || normalized.title;
+        if (!key) return;
+        byId.set(key, normalized);
+    });
+    state.referencePapers = Array.from(byId.values());
+    renderReferenceSetSummary();
+    return state.referencePapers.length;
+}
+
+function addSelectedSearchToReferences() {
+    const selected = getSelectedPapers();
+    if (!selected.length) {
+        renderReferenceSetSummary('Select papers from search results first.');
+        return;
+    }
+    mergeReferencePapers(selected);
+}
+
+function addSelectedCorpusToReferences() {
+    const selected = state.authorCorpusPapers.filter(paper =>
+        state.selectedCorpusPaperIds.has(paper.paper_id)
+    );
+    if (!selected.length) {
+        renderReferenceSetSummary('Select papers from an author corpus first.');
+        return;
+    }
+    mergeReferencePapers(selected);
+}
+
+function clearReferenceSet() {
+    state.referencePapers = [];
+    renderReferenceSetSummary();
+}
+
+function removeReferencePaper(paperId) {
+    state.referencePapers = state.referencePapers.filter(paper => paper.paper_id !== paperId);
+    renderReferenceSetSummary();
+}
+
+function renderReferenceSetSummary(message = '') {
     if (!elements.referenceSetSummary) return;
-    if (!referencePapers.length) {
-        elements.referenceSetSummary.innerHTML = '<p class="text-xs text-slate-500">No reference set has been attached yet.</p>';
+    if (!state.referencePapers.length) {
+        elements.referenceSetSummary.innerHTML = `
+            <p class="text-xs text-slate-500">${escapeHtml(message || 'No citation references attached yet. Add papers from search or author corpora.')}</p>
+        `;
         return;
     }
     elements.referenceSetSummary.innerHTML = `
         <div class="rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2">
             <p class="text-sm font-medium text-indigo-900 mb-1">Reference set</p>
-            <p class="text-xs text-indigo-700 mb-2">${referencePapers.length} papers are available to the writer agent for citation.</p>
+            <p class="text-xs text-indigo-700 mb-2">${state.referencePapers.length} papers available for citation when drafting.${message ? ` ${escapeHtml(message)}` : ''}</p>
             <div class="flex flex-wrap gap-1.5">
-                ${referencePapers.slice(0, 8).map((paper, index) => `
-                    <span class="px-2 py-1 rounded-md bg-white border border-indigo-100 text-slate-700 text-xs">[${index + 1}] ${escapeHtml(truncate(paper.title, 48))}</span>
+                ${state.referencePapers.slice(0, 12).map((paper, index) => `
+                    <button
+                        type="button"
+                        class="reference-remove-btn px-2 py-1 rounded-md bg-white border border-indigo-100 text-slate-700 text-xs hover:border-red-300 hover:text-red-700"
+                        data-paper-id="${escapeHtml(paper.paper_id)}"
+                        title="Remove from reference set"
+                    >[${index + 1}] ${escapeHtml(truncate(paper.title, 48))} ×</button>
                 `).join('')}
-                ${referencePapers.length > 8 ? `<span class="text-xs text-indigo-700">+${referencePapers.length - 8} more</span>` : ''}
+                ${state.referencePapers.length > 12 ? `<span class="text-xs text-indigo-700">+${state.referencePapers.length - 12} more</span>` : ''}
             </div>
         </div>
     `;
@@ -453,7 +504,6 @@ async function createAuthorBlueprint(authorName) {
         const data = await response.json();
         state.styleBlueprint = data;
         renderBlueprintOutput(data);
-        renderReferenceSetSummary(data.reference_papers || []);
     } catch (err) {
         elements.blueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p>`;
     } finally {
@@ -473,7 +523,6 @@ function getSelectedStyleBlueprintPayload() {
         citation_style_notes: state.styleBlueprint.citation_style_notes || '',
         sample_phrases: state.styleBlueprint.sample_phrases || [],
         keywords: state.styleBlueprint.keywords || [],
-        reference_papers: state.styleBlueprint.reference_papers || [],
     };
 }
 
@@ -497,7 +546,7 @@ async function createPaperBlueprint() {
                 topic,
                 claims,
                 target_venue: elements.paperVenueInput?.value.trim() || '',
-                reference_papers: state.styleBlueprint?.reference_papers || [],
+                reference_papers: state.referencePapers,
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -517,7 +566,7 @@ function renderPaperBlueprint() {
         <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
             <p class="text-sm font-semibold text-slate-900 mb-2">${escapeHtml(blueprint.topic)}</p>
             <p class="text-xs text-slate-500 mb-3">${escapeHtml(blueprint.target_venue || 'No venue specified')} · ${blueprint.sections.length} sections</p>
-            <p class="text-xs text-slate-500 mb-3">${(blueprint.reference_papers || []).length} reference papers attached to this draft</p>
+            <p class="text-xs text-slate-500 mb-3">${(blueprint.reference_papers || []).length} citation references attached to this draft</p>
             <div class="space-y-2">
                 ${blueprint.sections.map(section => `
                     <div class="rounded-lg border border-slate-200 bg-white p-3">
@@ -539,7 +588,6 @@ function renderPaperBlueprint() {
     }
     elements.draftStudio?.classList.remove('hidden');
     updateDraftSectionDetails();
-    renderReferenceSetSummary(blueprint.reference_papers || []);
 }
 
 function updateDraftSectionDetails() {
@@ -564,6 +612,7 @@ async function streamSectionDraft() {
                 paper_blueprint_id: state.paperBlueprint.blueprint_id,
                 section_name: sectionName,
                 existing_text: '',
+                reference_papers: getDraftReferencePool(),
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -574,12 +623,10 @@ async function streamSectionDraft() {
             paper_blueprint_id: state.paperBlueprint.blueprint_id,
             section_name: sectionName,
             content: elements.draftEditor.value,
+            references: [],
+            metadata: null,
         };
-        if (draftResult?.references?.length) {
-            renderDraftReferences(draftResult);
-        } else {
-            renderDraftReferencesFromEditor(draftResult?.metadata);
-        }
+        renderDraftReferences(state.latestDraft);
     } catch (err) {
         elements.draftEditor.value = err.message || 'Draft generation failed.';
     } finally {
@@ -602,6 +649,7 @@ async function reviseCurrentDraft() {
                 section_name: elements.draftSectionSelect.value,
                 draft_text: draftText,
                 feedback,
+                reference_papers: getDraftReferencePool(),
             }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -616,58 +664,97 @@ async function reviseCurrentDraft() {
     }
 }
 
-function renderDraftReferencesFromEditor(metadata = null) {
-    if (!state.paperBlueprint || !elements.draftEditor) return;
-    const selectedReferences = state.latestDraft?.metadata?.selected_reference_ids?.length
-        ? (state.paperBlueprint.reference_papers || []).filter(ref =>
-            state.latestDraft.metadata.selected_reference_ids.includes(ref.paper_id)
-        )
-        : (state.paperBlueprint.reference_papers || []);
-    const citedNumbers = Array.from(
+function getDraftReferencePool() {
+    if (state.referencePapers.length) {
+        return state.referencePapers;
+    }
+    return state.paperBlueprint?.reference_papers || [];
+}
+
+function getCitedNumbersFromText(text) {
+    return Array.from(
         new Set(
-            (elements.draftEditor.value.match(/\[(\d+)\]/g) || [])
+            (String(text || '').match(/\[(\d+)\]/g) || [])
                 .map(item => parseInt(item.replace(/\[|\]/g, ''), 10))
                 .filter(Number.isFinite)
         )
     ).sort((a, b) => a - b);
-    const citedReferences = citedNumbers.map(number => selectedReferences[number - 1]).filter(Boolean);
-    renderDraftReferences({
-        citations: citedReferences.map(ref => ref.paper_id),
-        references: citedReferences,
-        metadata: metadata || state.latestDraft?.metadata || null,
-    });
+}
+
+function resolveAllowedReferences(draft) {
+    const fromMeta = draft?.metadata?.allowed_references;
+    if (Array.isArray(fromMeta) && fromMeta.length) {
+        return fromMeta;
+    }
+    const selectedIds = draft?.metadata?.selected_reference_ids || [];
+    const pool = getDraftReferencePool();
+    if (selectedIds.length) {
+        const filtered = pool.filter(ref => selectedIds.includes(ref.paper_id));
+        if (filtered.length) return filtered;
+    }
+    return pool;
 }
 
 function renderDraftReferences(draft) {
-    const references = draft?.references || [];
-    const metadata = draft?.metadata || null;
+    const allowed = resolveAllowedReferences(draft);
+    const citedNumbers = getCitedNumbersFromText(
+        draft?.content || elements.draftEditor?.value || ''
+    );
+    const unresolvedFromMeta = draft?.metadata?.unresolved_citations || [];
+    const unresolved = unresolvedFromMeta.length
+        ? unresolvedFromMeta
+        : citedNumbers.filter(number => number < 1 || number > allowed.length);
+    const citedSet = new Set(citedNumbers.filter(number => number >= 1 && number <= allowed.length));
+
     if (elements.draftCitationsSummary) {
-        const selectedCount = metadata?.selected_reference_count;
-        const totalCount = metadata?.total_reference_count;
-        const poolLine = selectedCount && totalCount
-            ? `Using ${selectedCount} section-relevant references from a corpus of ${totalCount}. `
+        const selectedCount = draft?.metadata?.selected_reference_count ?? allowed.length;
+        const totalCount = draft?.metadata?.total_reference_count;
+        const poolLine = selectedCount
+            ? `Using ${selectedCount} section-relevant references${totalCount ? ` from a corpus of ${totalCount}` : ''}. `
             : '';
-        elements.draftCitationsSummary.textContent = references.length
-            ? `${poolLine}${references.length} references cited in this section`
-            : poolLine
-                ? `${poolLine}No inline citations detected yet`
-                : 'No inline citations detected yet';
+        if (!allowed.length && citedNumbers.length) {
+            elements.draftCitationsSummary.textContent =
+                `${citedNumbers.length} citation marker(s) in draft but no reference list is attached. Add papers to the citation reference set, then draft again.`;
+        } else if (!allowed.length) {
+            elements.draftCitationsSummary.textContent = 'No citation references attached for this draft.';
+        } else {
+            elements.draftCitationsSummary.textContent = unresolved.length
+                ? `${poolLine}${citedSet.size} cited · ${unresolved.length} undefined marker(s): [${unresolved.join('], [')}]`
+                : `${poolLine}${citedSet.size} of ${allowed.length} references cited in this section`;
+        }
     }
+
     if (!elements.draftReferencesPanel) return;
-    if (!references.length) {
-        elements.draftReferencesPanel.innerHTML = '<p class="text-slate-500">References used in the current draft will appear here.</p>';
+    if (!allowed.length) {
+        elements.draftReferencesPanel.innerHTML = citedNumbers.length
+            ? `<p class="text-amber-700">Draft cites [${citedNumbers.join('], [')}] but no reference papers are defined. Add papers via “Citation reference set”, then stream the draft again.</p>`
+            : '<p class="text-slate-500">References used in the current draft will appear here.</p>';
         return;
     }
+
     elements.draftReferencesPanel.innerHTML = `
-        <p class="text-sm font-semibold text-slate-900 mb-2">References</p>
+        <p class="text-sm font-semibold text-slate-900 mb-2">References for this section</p>
         <div class="space-y-2">
-            ${references.map((paper, index) => `
-                <div class="rounded-lg border border-slate-200 bg-white p-3">
-                    <p class="text-sm font-medium text-slate-900">[${index + 1}] ${escapeHtml(paper.title || 'Untitled')}</p>
-                    <p class="text-xs text-slate-500">${escapeHtml((paper.authors || []).join(', ') || 'Unknown authors')} · ${paper.year || 'n.d.'}</p>
-                    ${paper.url ? `<a href="${paper.url}" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 hover:text-indigo-700">Open source</a>` : ''}
+            ${allowed.map((paper, index) => {
+                const number = index + 1;
+                const cited = citedSet.has(number);
+                return `
+                    <div class="rounded-lg border ${cited ? 'border-indigo-200 bg-white' : 'border-slate-200 bg-slate-50'} p-3">
+                        <p class="text-sm font-medium text-slate-900">
+                            [${number}] ${escapeHtml(paper.title || 'Untitled')}
+                            ${cited ? '<span class="ml-2 text-xs text-indigo-600">cited</span>' : '<span class="ml-2 text-xs text-slate-400">not cited</span>'}
+                        </p>
+                        <p class="text-xs text-slate-500">${escapeHtml((paper.authors || []).join(', ') || 'Unknown authors')} · ${paper.year || 'n.d.'}</p>
+                        ${paper.url ? `<a href="${paper.url}" target="_blank" rel="noopener noreferrer" class="text-xs text-indigo-600 hover:text-indigo-700">Open source</a>` : ''}
+                    </div>
+                `;
+            }).join('')}
+            ${unresolved.length ? `
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                    <p class="text-sm font-medium text-amber-800">Undefined citations</p>
+                    <p class="text-xs text-amber-700 mt-1">[${unresolved.join('], [')}] appear in the draft but are outside the allowed reference list.</p>
                 </div>
-            `).join('')}
+            ` : ''}
         </div>
     `;
 }
@@ -1077,23 +1164,35 @@ async function consumeSimpleStream(response, onChunk) {
     const decoder = new TextDecoder();
     let buffer = '';
     let result = null;
+
+    const handlePart = (part) => {
+        const line = part.split('\n').find(l => l.startsWith('data: '));
+        if (!line) return;
+        try {
+            const event = JSON.parse(line.slice(6));
+            if (event.type === 'chunk') onChunk(event.chunk || '');
+            if (event.type === 'result') result = event.draft || null;
+        } catch (err) {
+            console.warn('Stream parse error:', err);
+        }
+    };
+
     while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+            buffer += decoder.decode();
+            // Flush any final SSE event left without a trailing blank line.
+            if (buffer.trim()) {
+                buffer.split('\n\n').forEach(part => {
+                    if (part.trim()) handlePart(part);
+                });
+            }
+            break;
+        }
         buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
         buffer = parts.pop() || '';
-        for (const part of parts) {
-            const line = part.split('\n').find(l => l.startsWith('data: '));
-            if (!line) continue;
-            try {
-                const event = JSON.parse(line.slice(6));
-                if (event.type === 'chunk') onChunk(event.chunk || '');
-                if (event.type === 'result') result = event.draft || null;
-            } catch (err) {
-                console.warn('Stream parse error:', err);
-            }
-        }
+        parts.forEach(handlePart);
     }
     return result;
 }
@@ -1532,6 +1631,15 @@ elements.blueprintAuthorInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') createAuthorBlueprint(e.target.value);
 });
 elements.paperBlueprintBtn?.addEventListener('click', createPaperBlueprint);
+elements.addSearchRefsBtn?.addEventListener('click', addSelectedSearchToReferences);
+elements.addCorpusRefsBtn?.addEventListener('click', addSelectedCorpusToReferences);
+elements.clearRefsBtn?.addEventListener('click', clearReferenceSet);
+elements.referenceSetSummary?.addEventListener('click', (event) => {
+    const button = event.target.closest('.reference-remove-btn');
+    if (button?.dataset.paperId) {
+        removeReferencePaper(button.dataset.paperId);
+    }
+});
 elements.draftSectionSelect?.addEventListener('change', updateDraftSectionDetails);
 elements.draftSectionBtn?.addEventListener('click', streamSectionDraft);
 elements.reviseSectionBtn?.addEventListener('click', reviseCurrentDraft);
@@ -1548,6 +1656,7 @@ showEmpty(
     'The agent will plan search queries and find relevant papers. Select papers to open a collection tab.'
 );
 
+renderReferenceSetSummary();
 loadSources();
 loadLlmStatus();
 bindSelectionControls();

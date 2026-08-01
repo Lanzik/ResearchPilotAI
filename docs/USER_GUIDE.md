@@ -1,6 +1,8 @@
-# User Guide — Paper RAG (Phase 2)
+# User Guide — Writing Agent (Phase 3)
 
-ResearchPilot helps you explore academic literature with a local LLM agent. Search for papers, select the ones you care about, then analyze them in collection tabs — metadata, synthesis, and chat.
+ResearchPilot helps you explore academic literature and draft new papers with a local LLM. Phase 3 adds an **author-style writing studio**: learn how a researcher writes, attach citation papers from any authors, then outline and draft sections with inline references.
+
+**Ports for this worktree:** backend `8002`, frontend `3002`.
 
 ## Quick start
 
@@ -16,123 +18,112 @@ ollama serve
 ```bash
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
 ```
 
 ### 3. Open the UI
 
 ```bash
 cd frontend
-python3 -m http.server 3001
+python3 -m http.server 3002
 ```
 
-Open [http://localhost:3001](http://localhost:3001).
+Open [http://localhost:3002](http://localhost:3002).
 
-API docs: [http://localhost:8001/docs](http://localhost:8001/docs)
+API docs: [http://localhost:8002/docs](http://localhost:8002/docs)
 
 ## Workflow overview
+
+```text
+Topic search (many authors)
+        +
+Author corpus → Style blueprint (voice/structure only)
+        +
+Citation reference set (search and/or other authors)
+        ↓
+Paper blueprint (outline) → Stream draft / revise sections
+```
+
+Two pools stay separate:
+
+| Pool | Purpose |
+|------|---------|
+| **Style corpus** | Papers by author X used only to learn tone, sections, phrasing |
+| **Citation reference set** | Papers from search and/or authors Y/Z/M used as `[1]`, `[2]`, … when drafting |
+
+Loading an author corpus does **not** replace your topic search results.
+
+---
+
+## Phase 3 — Writing Studio
+
+### 1. Topic search (optional but recommended for citations)
+
+1. Ask a research question and run the agent (same Phase 2 search UX).
+2. Select papers from the multi-author results.
+3. Keep that selection — you will add it to the citation set later.
+
+### 2. Author search and style blueprint
+
+1. In **Author search and corpus**, type a name (e.g. *Yann LeCun*) and click **Search Authors**.
+2. Pick the matching author → **Load corpus**.
+3. Check papers for style learning (default: top 8).
+4. Click **Create Blueprint**.
+
+The blueprint shows tone, section patterns, contribution framing, and sample phrases. It does **not** auto-fill the citation reference set.
+
+### 3. Build a citation reference set
+
+In **Writing studio → Citation reference set**:
+
+- **Add selected search papers** — from the topic search selection (any authors).
+- **Add selected corpus papers** — from the current author corpus (or load several authors over time and add each batch).
+- Remove individual papers or **Clear** the set.
+
+Deduplication is by `paper_id`.
+
+### 4. Create a paper blueprint
+
+1. Enter topic, optional venue, and claims (one per line).
+2. Click **Create Paper Blueprint**.
+
+You get a section outline aligned with the style blueprint, with the citation set attached for drafting.
+
+### 5. Draft and revise
+
+1. Choose a section → **Stream Draft**.
+2. The editor fills with streamed text; the panel lists **References for this section** (`[1]`, `[2]`, …), marking which were cited.
+3. Enter revision feedback → **Revise Draft**.
+
+If you see citation markers but “undefined” references, add papers to the citation set and draft again. Draft/revise always sends the current citation set to the API.
+
+---
+
+## Phase 2 — Collections (still available)
+
+You can still open **collection tabs** from search selections for metadata, on-demand synthesis, and RAG chat.
 
 ```text
 Search  →  Select papers  →  Open collection tab  →  Metadata / Synthesis / Chat
 ```
 
-Phase 2 does **not** write a synthesis after search. You choose which papers to analyze.
+Results are paginated (5 per page). Selections persist across pages. Collection synthesis is on demand — not automatic after search.
 
-## Step 1 — Search
+### Collection chat (RAG)
 
-### Ask a question
+Ask questions grounded in selected abstracts (e.g. *What methods do these papers share?*). Answers cite titles when possible.
 
-Type a research question, for example:
+---
 
-- *How do retrieval-augmented LLMs reduce hallucination?*
-- *Survey of few-shot learning methods in LLMs*
-
-Click **Run Agent** or press Enter.
-
-### Search settings
+## Search settings
 
 | Control | What it does |
 |---------|----------------|
-| **Results / query** | Max papers returned per individual search query |
+| **Results / query** | Max papers per individual search query |
 | **Rounds** | How many search cycles the agent may run |
-| **Follow-ups** | New queries generated in each round after round 1 |
-| **Deep search** | Uses paper **abstracts** when planning follow-up queries (slower, often better) |
+| **Follow-ups** | New queries in each round after round 1 |
+| **Deep search** | Uses abstracts when planning follow-ups (slower, often better) |
 | **Sources** | arXiv, Semantic Scholar, OpenAlex |
-
-### What you see while streaming
-
-1. Status messages (planning, follow-ups, found N papers)
-2. Planned queries (round 1)
-3. Search log (each query and paper count)
-4. Follow-up queries (rounds 2+)
-5. Paper cards as they are discovered
-
-There is **no** automatic synthesis after search in Phase 2.
-
-## Step 2 — Select papers
-
-Results are paginated — **5 papers per page**.
-
-- Check papers on any page; selections persist when you change pages.
-- Use **Select all** to select every paper in the result set.
-- A **sticky bar at the bottom** appears when at least one paper is selected, showing the count and **Open collection tab**.
-
-## Step 3 — Open a collection tab
-
-Click **Open collection tab** (bottom bar or inline button above the paper list).
-
-A new tab opens in the **Paper collections** section (between search progress and the paper list):
-
-1. **Metadata** — extracted automatically (title, authors, year, citations)
-2. **Synthesis** — click **Generate synthesis** when you want a summary (optional focus field)
-3. **Chat** — ask questions about the selected papers
-
-You can open **multiple tabs** for different paper sets. Close a tab with the **×** button.
-
-## Rounds and follow-ups
-
-These control **how deeply** the agent searches, not synthesis length.
-
-### Round 1
-
-The LLM turns your question into several short academic search queries (default: 3). Each query runs against selected sources.
-
-### Round 2+
-
-For each extra round:
-
-1. The agent reviews papers found so far.
-2. It generates up to **Follow-ups** new search queries.
-3. It runs those queries and adds more papers.
-
-### Deep search
-
-| Deep search | Follow-up planning uses |
-|-------------|-------------------------|
-| Off | Paper **titles** only (fast) |
-| On | **Titles + abstracts** (slower, more context-aware) |
-
-Deep search affects follow-up query planning only. It does not change collection synthesis or chat.
-
-## Collection synthesis
-
-Unlike Phase 1, synthesis is **on demand**:
-
-1. Open a collection tab.
-2. Optionally enter a focus (e.g. *methods*, *limitations*, *comparisons*).
-3. Click **Generate synthesis**.
-
-The LLM writes a concise multi-paragraph summary covering themes, methods/findings, and gaps — using **only** the selected papers.
-
-## Collection chat (RAG)
-
-In the chat panel, ask questions such as:
-
-- *What methods do these papers share?*
-- *Which paper has the strongest empirical results?*
-- *What gaps remain in this literature?*
-
-Answers are grounded in the selected paper abstracts. The agent cites paper titles when possible and says when information is not in the papers.
 
 ## Configuration (environment)
 
@@ -149,43 +140,23 @@ Set `OLLAMA_MODEL=""` to disable Ollama and use OpenAI (or FakeLLM in tests).
 
 See [API.md](./API.md) for full endpoint documentation.
 
-**Search (streaming, no synthesis):**
+**Author search:**
 
 ```bash
-curl -N -X POST http://localhost:8001/api/v1/agents/research/iterative/stream \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "retrieval augmented generation",
-    "skip_synthesis": true,
-    "max_rounds": 2,
-    "sources": ["arxiv", "openalex"]
-  }'
+curl "http://localhost:8002/api/v1/authors/search?q=Yann%20LeCun&max_results=5"
 ```
 
-**Create collection and chat:**
+**Stream a section draft:**
 
 ```bash
-# Create
-curl -X POST http://localhost:8001/api/v1/collections \
-  -H "Content-Type: application/json" \
-  -d '{"papers": [...]}'
-
-# Chat
-curl -N -X POST http://localhost:8001/api/v1/collections/{id}/chat/stream \
-  -H "Content-Type: application/json" \
-  -d '{"message": "What methods are used?"}'
-```
-
-**CrewAI orchestrator:**
-
-```bash
-curl -X POST http://localhost:8001/api/v1/orchestrator/run \
+curl -N -X POST http://localhost:8002/api/v1/writing/draft/stream \
   -H "Content-Type: application/json" \
   -d '{
-    "workflow": "analyze",
-    "query": "methods in selected papers",
-    "papers": [...],
-    "focus": "methods"
+    "paper_blueprint_id": "<uuid>",
+    "section_name": "Introduction",
+    "reference_papers": [
+      {"paper_id": "openalex:W1", "title": "Example", "authors": ["A"], "year": 2024}
+    ]
   }'
 ```
 
@@ -194,14 +165,15 @@ curl -X POST http://localhost:8001/api/v1/orchestrator/run \
 | Problem | Likely cause |
 |---------|----------------|
 | "No LLM — set OLLAMA_MODEL" | Ollama not running or model not pulled |
-| "Backend offline" | API not running on port 8001 |
+| "Backend offline" | API not running on port **8002** |
+| Topic search wiped after author load | Fixed in current UI — hard-refresh if you still see old behavior |
+| Draft has `[1]`/`[2]` but empty references panel | Citation set empty when drafting — add papers, then stream again |
+| Style author’s papers appear as citations | Only if you explicitly added them to the citation set |
 | Few or no papers | Narrow query, source API limits, or network errors |
-| Selection bar not visible | Wait for search to finish; hard-refresh the page |
-| No synthesis after search | Expected in Phase 2 — open a collection tab and click Generate synthesis |
-| Chat answers seem generic | Selected papers may lack relevant abstracts; try fewer, more focused papers |
 
 ## Related docs
 
-- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — scope and architecture
+- [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 scope and milestones
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — collections / RAG baseline
 - [AGENTS.md](./AGENTS.md) — how agents work internally
 - [API.md](./API.md) — endpoint reference

@@ -1,6 +1,6 @@
 # API Reference
 
-Base URL: `http://localhost:8001` (Phase 2 worktree; Phase 1 uses port 8000)
+Base URL: `http://localhost:8002` (Phase 3 writing-agent worktree; Phase 2 uses `8001`, Phase 1 uses `8000`)
 
 Interactive docs: `/docs` (OpenAPI)
 
@@ -29,6 +29,150 @@ List configured paper sources.
   ]
 }
 ```
+
+## Authors (Phase 3)
+
+### `GET /api/v1/authors/search`
+
+Search authors by name (OpenAlex + optional Semantic Scholar).
+
+| Query param | Type | Default | Description |
+|-------------|------|---------|-------------|
+| `q` | string | required | Author name |
+| `max_results` | int | 10 | Max author matches |
+
+**Response**
+
+```json
+{
+  "query": "Yann LeCun",
+  "authors": [
+    {
+      "author_id": "openalex:A123",
+      "display_name": "Yann LeCun",
+      "institution": "...",
+      "paper_count": 120,
+      "source": "openalex"
+    }
+  ]
+}
+```
+
+### `GET /api/v1/authors/{author_id}/papers`
+
+Fetch papers for a canonical author id (`openalex:…` or `s2:…`).
+
+| Query param | Type | Default | Description |
+|-------------|------|---------|-------------|
+| `max_results` | int | 30 | Max papers |
+
+**Response:** `{ "author_id", "papers": [ { paper_id, title, abstract, authors, year, url, … } ] }`
+
+## Blueprints (Phase 3)
+
+### `POST /api/v1/blueprints/style`
+
+Create a **style** blueprint from an author’s papers (tone/structure only — not the citation pool).
+
+**Request**
+
+```json
+{
+  "author_id": "openalex:A123",
+  "author_name": "Jane Researcher",
+  "papers": [
+    {
+      "paper_id": "openalex:W1",
+      "title": "...",
+      "abstract": "...",
+      "authors": ["Jane Researcher"],
+      "year": 2020,
+      "url": "https://..."
+    }
+  ]
+}
+```
+
+**Response (201):** `blueprint_id`, `section_patterns`, `tone`, `contribution_framing`, `citation_style_notes`, `sample_phrases`, `keywords`, plus analyzed `reference_papers` (style corpus audit trail).
+
+### `GET /api/v1/blueprints/style/{blueprint_id}`
+
+Retrieve a stored style blueprint.
+
+### `POST /api/v1/blueprints/paper`
+
+Create a **paper** outline. Pass citation papers explicitly in `reference_papers` (do not rely on the style corpus).
+
+**Request**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `topic` | string | Required research topic |
+| `claims` | string[] | Key contributions |
+| `target_venue` | string | Optional venue |
+| `author_name` | string | Style author attribution |
+| `style_blueprint_id` | string | Optional stored style id |
+| `style_blueprint` | object | Inline style fields (tone, patterns, …) |
+| `reference_papers` | object[] | Allowed citation pool for drafting |
+
+**Response (201):** `blueprint_id`, `sections` (`name`, `brief`, `word_target`), `reference_papers`, `metadata`.
+
+### `GET /api/v1/blueprints/paper/{blueprint_id}`
+
+Retrieve a stored paper blueprint.
+
+## Writing (Phase 3)
+
+### `POST /api/v1/writing/draft/stream`
+
+Stream a section draft (SSE). Ranks the citation corpus for the section and asks the model to use only that numbered list.
+
+**Request**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `paper_blueprint_id` | string | Required |
+| `section_name` | string | Required section from the outline |
+| `existing_text` | string | Optional continuation seed |
+| `reference_papers` | object[] | Optional citation pool override (used when the blueprint has none or the UI has a fresher set) |
+
+**SSE events**
+
+| `type` | Fields |
+|--------|--------|
+| `chunk` | `chunk` — text fragment |
+| `result` | `draft` — full `DraftResponse` |
+
+**Draft metadata (important fields)**
+
+| Field | Meaning |
+|-------|---------|
+| `allowed_references` | Numbered pool defining `[1]`, `[2]`, … for this section |
+| `selected_reference_ids` | Same pool as ids |
+| `unresolved_citations` | Marker numbers in the text with no matching allowed ref |
+| `selected_reference_count` / `total_reference_count` | Section subset vs full corpus size |
+
+**Example**
+
+```bash
+curl -N -X POST http://localhost:8002/api/v1/writing/draft/stream \
+  -H "Content-Type: application/json" \
+  -d '{
+    "paper_blueprint_id": "<uuid>",
+    "section_name": "Introduction",
+    "reference_papers": [
+      {"paper_id": "openalex:W1", "title": "Attention Is All You Need", "authors": ["Vaswani"], "year": 2017}
+    ]
+  }'
+```
+
+### `POST /api/v1/writing/revise`
+
+Revise a section (JSON). Same reference override behavior as draft.
+
+**Request:** `paper_blueprint_id`, `section_name`, `draft_text`, `feedback`, optional `reference_papers`.
+
+**Response:** `DraftResponse` (`draft_id`, `content`, `version`, `citations`, `references`, `metadata`).
 
 ## Agents
 
@@ -104,13 +248,6 @@ When `skip_synthesis` is `true` (default), `synthesis` is an empty string.
 
 Same request body as above. Response is **Server-Sent Events** (`text/event-stream`).
 
-Each event line:
-
-```text
-data: {"type": "status", "message": "Planning search queries…"}
-
-```
-
 **Event types**
 
 | `type` | Fields |
@@ -127,7 +264,7 @@ data: {"type": "status", "message": "Planning search queries…"}
 **Example**
 
 ```bash
-curl -N -X POST http://localhost:8001/api/v1/agents/research/iterative/stream \
+curl -N -X POST http://localhost:8002/api/v1/agents/research/iterative/stream \
   -H "Content-Type: application/json" \
   -d '{"query": "transformer attention", "skip_synthesis": true, "deep_search": true}'
 ```
@@ -140,37 +277,6 @@ Collections hold a user-selected set of papers for metadata, synthesis, and chat
 
 Create a collection from paper payloads (as returned by search).
 
-**Request**
-
-```json
-{
-  "papers": [
-    {
-      "id": "arxiv:2301.12345",
-      "source": "arxiv",
-      "external_id": "2301.12345",
-      "title": "Sample Paper",
-      "authors": ["Alice Author"],
-      "abstract": "An abstract...",
-      "published": "2023-01-15T00:00:00",
-      "url": "https://example.com",
-      "pdf_url": "https://example.com/paper.pdf",
-      "metadata": { "citation_count": 10 }
-    }
-  ]
-}
-```
-
-**Response**
-
-```json
-{
-  "collection_id": "col_abc123",
-  "paper_count": 1,
-  "created_at": "2026-07-28T12:00:00"
-}
-```
-
 ### `GET /api/v1/collections/{collection_id}`
 
 Returns collection detail including full paper payloads.
@@ -179,30 +285,9 @@ Returns collection detail including full paper payloads.
 
 Returns normalized bibliographic records.
 
-**Response**
-
-```json
-{
-  "collection_id": "col_abc123",
-  "records": [
-    {
-      "id": "arxiv:2301.12345",
-      "source": "arxiv",
-      "title": "Sample Paper",
-      "authors": ["Alice Author"],
-      "year": "2023",
-      "citation_count": 10,
-      "abstract": "...",
-      "url": "...",
-      "pdf_url": "..."
-    }
-  ]
-}
-```
-
 ### `POST /api/v1/collections/{collection_id}/synthesize`
 
-Synthesize selected papers (non-streaming). Set `stream: true` in body returns HTTP 400 — use the `/stream` endpoint instead.
+Synthesize selected papers (non-streaming).
 
 **Request**
 
@@ -213,66 +298,23 @@ Synthesize selected papers (non-streaming). Set `stream: true` in body returns H
 }
 ```
 
-**Response**
-
-```json
-{
-  "collection_id": "col_abc123",
-  "synthesis": "Three-paragraph synthesis of selected papers..."
-}
-```
-
 ### `POST /api/v1/collections/{collection_id}/synthesize/stream`
 
-Streaming synthesis. SSE events:
-
-| `type` | Fields |
-|--------|--------|
-| `chunk` | `chunk` (text fragment) |
-| `done` | — |
+Streaming synthesis. SSE events: `chunk`, `done`.
 
 ### `POST /api/v1/collections/{collection_id}/chat`
 
 RAG chat over collection papers (non-streaming).
 
-**Request**
-
-```json
-{
-  "message": "Which papers use retrieval augmentation?",
-  "history": [
-    { "role": "user", "content": "Previous question" },
-    { "role": "assistant", "content": "Previous answer" }
-  ],
-  "stream": false
-}
-```
-
-**Response**
-
-```json
-{
-  "collection_id": "col_abc123",
-  "reply": "Based on the selected papers..."
-}
-```
-
 ### `POST /api/v1/collections/{collection_id}/chat/stream`
 
-Streaming chat. SSE events:
-
-| `type` | Fields |
-|--------|--------|
-| `chunk` | `chunk` |
-| `done` | `reply` (full text) |
+Streaming chat. SSE events: `chunk`, `done` (with full `reply`).
 
 ## Orchestrator (CrewAI)
 
 ### `POST /api/v1/orchestrator/run`
 
 Run a CrewAI-managed workflow across ResearchPilot agents.
-
-**Request**
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -288,45 +330,11 @@ Run a CrewAI-managed workflow across ResearchPilot agents.
 | `sources` | string[] | `[]` | Source filter |
 | `deep_search` | bool | `false` | Use abstracts in follow-up planning |
 
-**Workflows**
-
 | `workflow` | What it does |
 |------------|--------------|
 | `search` | Paper Search Specialist finds papers |
 | `analyze` | Metadata Analyst extracts records, Synthesis Writer summarizes selected papers |
 | `full` | Hierarchical crew: search → metadata → synthesis |
-
-**Example — analyze selected papers**
-
-```bash
-curl -X POST http://localhost:8001/api/v1/orchestrator/run \
-  -H "Content-Type: application/json" \
-  -d '{
-    "workflow": "analyze",
-    "query": "Compare methods across these papers",
-    "papers": [{ "title": "...", "abstract": "...", "authors": ["..."], "source": "arxiv" }],
-    "focus": "methods"
-  }'
-```
-
-**Response**
-
-```json
-{
-  "workflow": "analyze",
-  "crew_output": "Crew narrative output...",
-  "query": "Compare methods across these papers",
-  "total_papers": 3,
-  "papers": [ "...full paper dicts..." ],
-  "metadata": [ "...normalized records..." ],
-  "synthesis": "Synthesis text...",
-  "search_log": [],
-  "planned_queries": [],
-  "follow_up_queries": [],
-  "focus": "methods",
-  "chat_reply": null
-}
-```
 
 When `message` is provided on `analyze` or `full`, `chat_reply` contains the RAG answer.
 
@@ -335,7 +343,7 @@ When `message` is provided on `analyze` or `full`, `chat_reply` contains the RAG
 | Code | When |
 |------|------|
 | 400 | Invalid request (e.g. `stream: true` on non-stream endpoint) |
-| 404 | Collection not found |
+| 404 | Collection, blueprint, or section not found |
 | 422 | Pydantic validation failure |
 
-Search source failures are logged; individual failed searches return 0 papers for that query. LLM failures in planning/follow-ups fall back to simpler behavior (see [AGENTS.md](./AGENTS.md)).
+Search source failures are logged; individual failed searches return 0 papers for that query. LLM failures in planning/follow-ups/drafting fall back to simpler behavior (see [AGENTS.md](./AGENTS.md)).
