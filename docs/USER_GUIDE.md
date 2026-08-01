@@ -2,7 +2,7 @@
 
 ResearchPilot helps you explore academic literature and draft new papers with a local LLM. Phase 3 adds an **author-style writing studio**: learn how a researcher writes, attach citation papers from any authors, then outline and draft sections with inline references.
 
-**Ports for this worktree:** backend `8002`, frontend `3002`.
+**Ports for this worktree (Phase 4):** backend `8003`, frontend `3003`. Phase 3 Writing Studio docs below still apply until the STORM UI ships.
 
 ## Quick start
 

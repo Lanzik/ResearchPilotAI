@@ -1,23 +1,24 @@
-# Developer Guide — Writing Agent (Phase 3)
+# Developer Guide — STORM Perspectives (Phase 4)
 
 ## Documentation index
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
 | [USER_GUIDE.md](./USER_GUIDE.md) | End users | Writing Studio, search, collections, chat |
-| [AGENTS.md](./AGENTS.md) | Developers | Phase 2 + Phase 3 agents, orchestrator, LLM calls |
+| [AGENTS.md](./AGENTS.md) | Developers | Phase 2–3 agents (Phase 4 agents TBD) |
 | [API.md](./API.md) | Integrators | REST/SSE endpoints and schemas |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Developers | Layout, worktrees, data flows |
-| [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope and status |
+| [PHASE_4_STORM.md](./PHASE_4_STORM.md) | Everyone | Phase 4 STORM scope and milestones |
+| [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 writing baseline |
 | [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 inherited baseline |
 
 ## Setup
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
 
-cd frontend && python3 -m http.server 3002
+cd frontend && python3 -m http.server 3003
 ```
 
 Requires Python ≥ 3.13, [uv](https://docs.astral.sh/uv/), and optionally Ollama.
@@ -116,13 +117,15 @@ cd /path/to/ResearchPilotAI
 git worktree add ../ResearchPilot-agentic-search feature/agentic-search
 git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
 git worktree add ../ResearchPilot-writing-agent -b feature/writing-agent feature/paper-rag
+git worktree add ../ResearchPilot-storm-perspectives -b feature/storm-perspectives feature/writing-agent
 ```
 
 | Worktree | Branch | Scope |
 |----------|--------|--------|
 | `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1 |
 | `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2 |
-| `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3 (this) |
+| `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3 |
+| `ResearchPilot-storm-perspectives` | `feature/storm-perspectives` | Phase 4 (this) |
 
 ## Tests
 

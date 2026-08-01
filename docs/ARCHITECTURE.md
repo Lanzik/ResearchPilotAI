@@ -68,13 +68,14 @@ ResearchPilot-paper-rag/          # worktree: feature/paper-rag
 | `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1: search + synthesis |
 | `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2: collections + RAG + orchestrator |
 | `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3: author corpus, blueprints, guided writing |
+| `ResearchPilot-storm-perspectives` | `feature/storm-perspectives` | Phase 4: STORM + perspective-guided conversations |
 | `ResearchPilot-paper-discovery` | `feature/paper-discovery` | Broader discovery prototype |
 
-Create the writing-agent worktree:
+Create the storm-perspectives worktree:
 
 ```bash
-cd /path/to/ResearchPilotAI
-git worktree add ../ResearchPilot-writing-agent -b feature/writing-agent feature/paper-rag
+cd /path/to/ResearchPilotAI/ResearchPilot-writing-agent
+git worktree add ../ResearchPilot-storm-perspectives -b feature/storm-perspectives feature/writing-agent
 ```
 
 ## Data flow — search
@@ -139,6 +140,7 @@ POST /orchestrator/run { workflow, query, papers? }
 | 1 | `feature/agentic-search` | Multi-round search + global synthesis |
 | 2 | `feature/paper-rag` | Select papers, metadata, synthesis, chat, CrewAI orchestrator |
 | 3 | `feature/writing-agent` | Author corpus, style blueprint, paper outline, guided drafting |
+| 4 | `feature/storm-perspectives` | STORM perspectives, guided conversations, outline, article |
 
 ## Technology stack
 
@@ -153,7 +155,9 @@ POST /orchestrator/run { workflow, query, papers? }
 
 ## Related docs
 
-- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — phase scope and status
+- [PHASE_4_STORM.md](./PHASE_4_STORM.md) — Phase 4 STORM scope
+- [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 writing baseline
+- [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — Phase 2 scope
 - [AGENTS.md](./AGENTS.md) — agent and orchestrator details
 - [API.md](./API.md) — endpoints
 - [DEVELOPER.md](./DEVELOPER.md) — contributor guide

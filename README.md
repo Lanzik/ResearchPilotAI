@@ -1,21 +1,20 @@
-# ResearchPilot — Phase 3: Writing Agent
+# ResearchPilot — Phase 4: STORM & Perspective-Guided Conversations
 
-**Branch:** `feature/writing-agent`  
-**Worktree:** `ResearchPilot-writing-agent`
+**Branch:** `feature/storm-perspectives`  
+**Worktree:** `ResearchPilot-storm-perspectives`
 
-Author-centric research writing: fetch an author's corpus, learn their style and structure, attach a separate citation set from any authors, build a paper blueprint, and draft/revise sections with inline references.
+Topic-first long-form research writing inspired by Stanford **STORM** (*Synthesis of Topic Outlines through Retrieval and Multi-perspective Question Asking*; Shao et al., NAACL 2024): discover perspectives, run perspective-guided expert conversations grounded in retrieved papers, curate an outline, then draft a cited article.
 
 ## What this phase does
 
 | Step | Capability | Status |
 |------|------------|--------|
-| 1 | **Author lookup** — find author by name across OpenAlex / Semantic Scholar | Done |
-| 2 | **Author corpus** — fetch and select papers by a specific author | Done |
-| 3 | **Style blueprint** — extract writing patterns, section structure, tone from corpus | Done |
-| 4 | **Citation reference set** — attach papers from topic search and/or other authors (separate from style) | Done |
-| 5 | **Paper blueprint** — outline a new paper inspired by the author's style | Done |
-| 6 | **Guided writing** — section-by-section drafting with numbered citations | Done |
-| 7 | **Revision** — refine sections against feedback and allowed references | Done |
+| 1 | **Perspective discovery** — mine diverse viewpoints for a topic (related articles / corpus / LLM) | Planned |
+| 2 | **Perspective-guided conversations** — simulate writer↔expert dialogues per perspective, grounded in retrieved sources | Planned |
+| 3 | **Information curation** — collect Q&A turns and references into a research dossier | Planned |
+| 4 | **STORM outline** — draft outline from prior knowledge, then refine with conversation evidence | Planned |
+| 5 | **Section writing with citations** — write the article section-by-section from the outline + refs | Planned |
+| 6 | **Polish / export** — coherence pass and Markdown (or similar) export | Planned |
 
 ## Phase overview
 
@@ -23,21 +22,33 @@ Author-centric research writing: fetch an author's corpus, learn their style and
 |-------|--------|--------------|
 | 1 | `feature/agentic-search` | Multi-round search + global post-search synthesis |
 | 2 | `feature/paper-rag` | Search → select papers → metadata → synthesis → chat |
-| 3 | `feature/writing-agent` (this) | Author style + separate citations → outline → guided drafting |
+| 3 | `feature/writing-agent` | Author style + separate citations → outline → guided drafting |
+| 4 | `feature/storm-perspectives` (this) | STORM pre-writing + perspective-guided research → outline → article |
 
-Phase 3 builds on Phase 2 discovery, collections, and RAG. Style learning (author X) and citations (authors Y/Z/M or search hits) are independent.
+Phase 4 builds on Phase 3 discovery, RAG, and drafting stores. It shifts from **author-style emulation** to **topic-centric multi-perspective research** before writing.
+
+## Relation to Stanford STORM
+
+[STORM](https://storm-project.stanford.edu/research/storm/) (Shao et al., 2024) focuses on the **pre-writing** stage:
+
+1. Discover diverse **perspectives** on a topic.
+2. Run **perspective-guided** simulated conversations (writer asking, expert answering from retrieved sources).
+3. Curate evidence into a hierarchical **outline**.
+4. Write a full-length article with citations.
+
+ResearchPilot adapts this to the academic stack already in-repo: OpenAlex / Semantic Scholar / arXiv retrieval, in-memory stores, SSE streaming, and local Ollama by default — not a fork of [stanford-oval/storm](https://github.com/stanford-oval/storm).
 
 ## Documentation
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
-| [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 scope, architecture, milestones |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Writing Studio + collections UI |
-| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints (authors, blueprints, writing) |
-| [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents, orchestrator, LLM calls |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | System layout, worktrees |
-| [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup, tests, extending the codebase |
-| [docs/PHASE_2_PAPER_RAG.md](docs/PHASE_2_PAPER_RAG.md) | Everyone | Phase 2 scope (inherited baseline) |
+| [docs/PHASE_4_STORM.md](docs/PHASE_4_STORM.md) | Everyone | Phase 4 scope, architecture, milestones |
+| [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 baseline (inherited) |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Current UI (Phase 3 until Phase 4 UI ships) |
+| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints |
+| [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents and LLM flows |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | Worktrees and system layout |
+| [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup and contribution |
 
 ## Quick start
 
@@ -52,18 +63,18 @@ ollama serve
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
 ```
 
 ### 3. Frontend
 
 ```bash
-cd frontend && python3 -m http.server 3002
+cd frontend && python3 -m http.server 3003
 ```
 
-Open [http://localhost:3002](http://localhost:3002). API docs: [http://localhost:8002/docs](http://localhost:8002/docs).
+Open [http://localhost:3003](http://localhost:3003). API docs: [http://localhost:8003/docs](http://localhost:8003/docs).
 
-Use port **8002/3002** so Phase 1 (8000/3000) and Phase 2 (8001/3001) can run in parallel.
+Use port **8003/3003** so Phases 1–3 can run in parallel (8000–8002 / 3000–3002).
 
 ## Tests
 
@@ -71,3 +82,5 @@ Use port **8002/3002** so Phase 1 (8000/3000) and Phase 2 (8001/3001) can run in
 cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
+
+Inherited Phase 3 suite until STORM-specific tests land.

@@ -1,6 +1,6 @@
 # API Reference
 
-Base URL: `http://localhost:8002` (Phase 3 writing-agent worktree; Phase 2 uses `8001`, Phase 1 uses `8000`)
+Base URL: `http://localhost:8003` (Phase 4 storm-perspectives worktree; Phase 3 uses `8002`, Phase 2 `8001`, Phase 1 `8000`)
 
 Interactive docs: `/docs` (OpenAPI)
 
@@ -155,7 +155,7 @@ Stream a section draft (SSE). Ranks the citation corpus for the section and asks
 **Example**
 
 ```bash
-curl -N -X POST http://localhost:8002/api/v1/writing/draft/stream \
+curl -N -X POST http://localhost:8003/api/v1/writing/draft/stream \
   -H "Content-Type: application/json" \
   -d '{
     "paper_blueprint_id": "<uuid>",
@@ -264,7 +264,7 @@ Same request body as above. Response is **Server-Sent Events** (`text/event-stre
 **Example**
 
 ```bash
-curl -N -X POST http://localhost:8002/api/v1/agents/research/iterative/stream \
+curl -N -X POST http://localhost:8003/api/v1/agents/research/iterative/stream \
   -H "Content-Type: application/json" \
   -d '{"query": "transformer attention", "skip_synthesis": true, "deep_search": true}'
 ```
