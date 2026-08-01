@@ -1,8 +1,8 @@
-# User Guide — Writing Agent (Phase 3)
+# User Guide — STORM Perspectives (Phase 4)
 
-ResearchPilot helps you explore academic literature and draft new papers with a local LLM. Phase 3 adds an **author-style writing studio**: learn how a researcher writes, attach citation papers from any authors, then outline and draft sections with inline references.
+ResearchPilot helps you explore academic literature and plan research with a local LLM. Phase 4 adds a **STORM Research Studio**: clarify the research goal, discover multiple perspectives, run grounded expert interviews, surface knowledge gaps, and produce a prioritized roadmap — without jumping to a final answer.
 
-**Ports for this worktree (Phase 4):** backend `8003`, frontend `3003`. Phase 3 Writing Studio docs below still apply until the STORM UI ships.
+**Ports for this worktree (Phase 4):** backend `8003`, frontend `3003`. Phase 3 Writing Studio remains available in the same UI.
 
 ## Quick start
 
@@ -18,21 +18,45 @@ ollama serve
 ```bash
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
 ```
 
 ### 3. Open the UI
 
 ```bash
 cd frontend
-python3 -m http.server 3002
+python3 -m http.server 3003
 ```
 
-Open [http://localhost:3002](http://localhost:3002).
+Open [http://localhost:3003](http://localhost:3003).
 
-API docs: [http://localhost:8002/docs](http://localhost:8002/docs)
+API docs: [http://localhost:8003/docs](http://localhost:8003/docs)
 
-## Workflow overview
+## STORM workflow
+
+```text
+Topic
+  → Research goal (domain, assumptions, ambiguous terms)
+  → 5–10 perspectives with expert personas
+  → Writer↔expert interviews grounded in retrieved papers
+  → Knowledge gaps + research roadmap + mind map
+  → Suggested next paper retrievals (no invented citations)
+  → Optional STORM outline for later drafting
+```
+
+1. Open **STORM Studio** in the sidebar.
+2. Enter a research topic (not a request for an immediate final answer).
+3. Choose perspective count, interview turns, and papers per perspective.
+4. Click **Run STORM** (or **Perspectives only** for a lighter first pass).
+5. Review the report sections: goal, perspectives, discussions, gaps, roadmap, mind map, suggested next papers.
+
+Expert answers cite retrieved titles/abstracts only. When evidence is missing, the report lists what should be retrieved next.
+
+## Writing Studio (Phase 3)
+
+The author-style writing workflow is unchanged: author corpus → style blueprint → paper outline → section draft/revise with a separate citation pool. Use it after STORM when you are ready to draft.
+
+## Workflow overview (Phase 3)
 
 ```text
 Topic search (many authors)

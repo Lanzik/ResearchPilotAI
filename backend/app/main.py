@@ -6,9 +6,12 @@ from app.api.v1.router import api_router
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="ResearchPilot Agentic Search",
-        description="Agentic paper search powered by local Ollama and multi-source discovery.",
-        version="0.1.0",
+        title="ResearchPilot STORM Perspectives",
+        description=(
+            "Stanford STORM-style multi-perspective research planning with "
+            "grounded expert interviews and academic paper discovery."
+        ),
+        version="0.4.0",
     )
 
     app.add_middleware(

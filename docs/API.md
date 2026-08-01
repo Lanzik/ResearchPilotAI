@@ -338,12 +338,73 @@ Run a CrewAI-managed workflow across ResearchPilot agents.
 
 When `message` is provided on `analyze` or `full`, `chat_reply` contains the RAG answer.
 
+## STORM (Phase 4)
+
+Stanford STORM-style research planning: clarify the goal, discover perspectives, run grounded expert interviews, analyze gaps, and produce a roadmap — without answering the research question as a final claim.
+
+### `POST /api/v1/storm/perspectives`
+
+Discover research perspectives for a topic (creates or updates a session).
+
+**Request**
+
+```json
+{
+  "topic": "retrieval-augmented generation for long documents",
+  "max_perspectives": 7,
+  "session_id": null
+}
+```
+
+**Response:** `{ "session_id", "research_goal", "perspectives": [ { id, label, description, why_it_matters, priority, expert_persona } ] }`
+
+### `POST /api/v1/storm/conversations`
+
+Run one perspective-guided writer↔expert interview (JSON). Expert answers cite retrieved papers only; otherwise list missing evidence.
+
+### `POST /api/v1/storm/conversations/stream`
+
+Same as above with SSE events: `status`, `papers`, `turn`, `result`, `error`.
+
+### `POST /api/v1/storm/outline`
+
+Draft (and optionally refine) a hierarchical outline from the session dossier.
+
+```json
+{ "session_id": "...", "refine": true }
+```
+
+### `POST /api/v1/storm/run`
+
+Full 6-phase STORM pipeline: goal → perspectives → interviews → gaps → roadmap → mind map / report / outline.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `topic` | string | required | Research topic |
+| `max_perspectives` | int | 7 | 5–10 perspectives |
+| `max_turns` | int | 4 | 3–5 questions per perspective |
+| `max_papers_per_perspective` | int | 6 | Papers retrieved for grounding |
+| `retrieve_papers` | bool | true | Ground experts in discovery results |
+| `build_outline` | bool | true | Also synthesize outline |
+
+**Response includes:** `research_goal`, `perspectives`, `expert_discussions`, `knowledge_gaps`, `research_roadmap`, `mind_map`, `suggested_next_papers`, `report_markdown`, `outline`, `papers_retrieved`.
+
+Report Markdown sections: Research Goal, Perspectives, Expert Discussions, Knowledge Gaps, Research Roadmap, Mind Map, Suggested Next Papers.
+
+### `POST /api/v1/storm/run/stream`
+
+Streaming full pipeline. SSE events: `phase`, `status`, `research_goal`, `perspectives`, `turn`, `papers`, `knowledge_gaps`, `research_roadmap`, `outline`, `result`, `error`.
+
+### `GET /api/v1/storm/sessions/{session_id}`
+
+Retrieve the in-memory session dossier (lost on server restart).
+
 ## Error handling
 
 | Code | When |
 |------|------|
 | 400 | Invalid request (e.g. `stream: true` on non-stream endpoint) |
-| 404 | Collection, blueprint, or section not found |
+| 404 | Collection, blueprint, STORM session, or section not found |
 | 422 | Pydantic validation failure |
 
 Search source failures are logged; individual failed searches return 0 papers for that query. LLM failures in planning/follow-ups/drafting fall back to simpler behavior (see [AGENTS.md](./AGENTS.md)).

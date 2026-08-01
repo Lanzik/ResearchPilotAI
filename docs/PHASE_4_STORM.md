@@ -2,7 +2,7 @@
 
 **Branch:** `feature/storm-perspectives`  
 **Worktree:** `ResearchPilot-storm-perspectives`  
-**Status:** Baseline established (implementation pending)
+**Status:** Phase 4.1–4.3 implemented (perspectives, conversations, dossier, outline, research report); article writing still via Phase 3 WritingAgent
 
 ## Summary
 
@@ -66,15 +66,15 @@ Service                store                   article polish
 | Outline from conversations | Draft outline → refine with dossier |
 | Article writing | Section drafts + citation markers (Phase 3 writing patterns) |
 
-## New components (planned)
+## New components
 
-| Component | Path (planned) | Role |
-|-----------|----------------|------|
+| Component | Path | Role |
+|-----------|------|------|
 | `PerspectiveAgent` | `app/agents/perspective_agent.py` | Discover perspectives for a topic |
 | `ConversationSimulator` | `app/agents/conversation_simulator.py` | Perspective-guided multi-turn Q&A |
 | `OutlineSynthesizer` | `app/agents/outline_synthesizer.py` | Draft + refine STORM outline |
-| `StormOrchestrator` | `app/agents/storm_orchestrator.py` or CrewAI workflow | End-to-end run |
-| `StormStore` / `DossierStore` | `app/services/storm_store.py` | In-memory perspectives, turns, outlines |
+| `StormResearchAgent` | `app/agents/storm_research_agent.py` | End-to-end 6-phase research planner |
+| `StormStore` | `app/services/storm_store.py` | In-memory perspectives, turns, outlines |
 | Storm API | `app/api/v1/endpoints/storm.py` | REST + SSE endpoints |
 
 ## API endpoints (planned)
@@ -82,10 +82,11 @@ Service                store                   article polish
 | Method | Path | Purpose |
 |--------|------|---------|
 | `POST` | `/storm/perspectives` | Discover perspectives for a topic |
+| `POST` | `/storm/conversations` | Run one perspective-guided conversation (JSON) |
 | `POST` | `/storm/conversations/stream` | Run one perspective-guided conversation (SSE) |
 | `POST` | `/storm/outline` | Build / refine outline from dossier |
-| `POST` | `/storm/run` | Full STORM pipeline (optional batch) |
-| `POST` | `/storm/article/stream` | Stream article section or full draft |
+| `POST` | `/storm/run` | Full STORM pipeline |
+| `POST` | `/storm/run/stream` | Full STORM pipeline (SSE) |
 | `GET` | `/storm/sessions/{id}` | Retrieve session dossier + outline |
 
 ## Data models (planned)
@@ -135,19 +136,24 @@ Service                store                   article polish
 
 ### Phase 4.1 — Perspective discovery
 
-- [ ] `PerspectiveAgent` + `POST /storm/perspectives`
-- [ ] Tests with FakeLLM
+- [x] `PerspectiveAgent` + `POST /storm/perspectives`
+- [x] Tests with FakeLLM
 
 ### Phase 4.2 — Perspective-guided conversations
 
-- [ ] Writer/Expert simulator grounded in retrieved papers
-- [ ] `POST /storm/conversations/stream` SSE
-- [ ] Dossier store for turns + refs
+- [x] Writer/Expert simulator grounded in retrieved papers
+- [x] `POST /storm/conversations/stream` SSE
+- [x] Dossier store for turns + refs
 
 ### Phase 4.3 — Outline synthesis
 
-- [ ] Draft outline + refine-with-conversations
-- [ ] `POST /storm/outline`
+- [x] Draft outline + refine-with-conversations
+- [x] `POST /storm/outline`
+
+### Phase 4.3b — Full research planner
+
+- [x] `StormResearchAgent` 6-phase pipeline (`/storm/run`, `/storm/run/stream`)
+- [x] Knowledge gaps, roadmap, mind map, suggested next papers, Markdown report
 
 ### Phase 4.4 — Article generation
 
@@ -156,8 +162,8 @@ Service                store                   article polish
 
 ### Phase 4.5 — Frontend & docs
 
-- [ ] STORM studio UI
-- [ ] USER_GUIDE / API.md / AGENTS.md updates
+- [x] STORM studio UI
+- [x] USER_GUIDE / API.md / AGENTS.md updates
 
 ## Dependencies on earlier phases
 

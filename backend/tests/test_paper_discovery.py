@@ -20,6 +20,9 @@ class _FakeSource(BasePaperSource):
             )
         ]
 
+    def search_by_author(self, author_name: str, max_results: int = 25) -> list[Paper]:
+        return self.search(author_name, max_results=max_results)
+
 
 def test_discovery_service_searches_all_sources():
     service = PaperDiscoveryService(

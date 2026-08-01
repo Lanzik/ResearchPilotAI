@@ -448,6 +448,61 @@ Draft/revise responses include `allowed_references` (defines `[1]`, `[2]`, …),
 
 ---
 
+## Phase 4 agents (STORM)
+
+Phase 4 adds Stanford STORM-style multi-perspective research planning.
+
+```text
+PerspectiveAgent → ConversationSimulator (per perspective)
+                 → gap analysis / roadmap / mind map
+                 → OutlineSynthesizer
+StormResearchAgent orchestrates the full pipeline
+```
+
+| Component | File | Role |
+|-----------|------|------|
+| `PerspectiveAgent` | `perspective_agent.py` | Research goal + 5–10 perspectives |
+| `ConversationSimulator` | `conversation_simulator.py` | Writer↔expert Q&A grounded in papers |
+| `OutlineSynthesizer` | `outline_synthesizer.py` | Draft + refine hierarchical outline |
+| `StormResearchAgent` | `storm_research_agent.py` | Full 6-phase planner + Markdown report |
+| `StormStore` | `storm_store.py` | In-memory sessions / dossier |
+
+### StormResearchAgent phases
+
+1. Understand research goal (domain, assumptions, ambiguous terms)
+2. Generate perspectives with expert personas
+3. Simulated expert interviews (3–5 challenging questions each)
+4. Knowledge gap analysis (ranked)
+5. Research roadmap (objective, evidence, output, priority, deps)
+6. Mind map + suggested next papers + report Markdown
+
+Rules enforced in prompts/heuristics: never invent citations; distinguish facts from hypotheses; state confidence; prefer retrieval recommendations over hallucinated answers.
+
+### STORM API
+
+| Endpoint | Action |
+|----------|--------|
+| `POST /storm/perspectives` | Discover perspectives |
+| `POST /storm/conversations` | One perspective interview (JSON) |
+| `POST /storm/conversations/stream` | Interview SSE |
+| `POST /storm/outline` | Build/refine outline |
+| `POST /storm/run` | Full pipeline |
+| `POST /storm/run/stream` | Full pipeline SSE |
+| `GET /storm/sessions/{id}` | Retrieve dossier |
+
+### Phase 4 LLM call summary
+
+| Step | LLM? |
+|------|------|
+| Research goal | Yes (heuristic fallback) |
+| Perspectives | Yes (heuristic fallback) |
+| Questions per perspective | Yes (heuristic fallback) |
+| Expert answers per turn | Yes (heuristic fallback; grounded on retrieved abstracts) |
+| Gap analysis / roadmap | Yes (heuristic fallback) |
+| Outline draft + refine | Yes (heuristic fallback) |
+
+---
+
 ## Testing without a real LLM
 
 ```bash
@@ -459,7 +514,8 @@ Tests use `FakeLLM`, mocked `PaperDiscoveryService`, and orchestrator tool fallb
 
 ## Related docs
 
-- [USER_GUIDE.md](./USER_GUIDE.md) — Writing Studio usage
+- [PHASE_4_STORM.md](./PHASE_4_STORM.md) — Phase 4 STORM scope
+- [USER_GUIDE.md](./USER_GUIDE.md) — STORM Studio + Writing Studio usage
 - [API.md](./API.md) — endpoint schemas
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — system layout
 - [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 scope

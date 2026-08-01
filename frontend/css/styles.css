@@ -102,6 +102,10 @@ body {
     animation: fadeIn 0.3s ease-out forwards;
 }
 
+.workspace-panel.fade-in {
+    animation: fadeIn 0.2s ease-out forwards;
+}
+
 /* Agent result sections */
 .agent-result {
     border-left: 4px solid #4f46e5;
@@ -134,6 +138,51 @@ body {
 
 body.has-selection-dock main {
     padding-bottom: 7rem;
+}
+
+/* STORM result tabs */
+.storm-tab-btn {
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.storm-tab-btn.active {
+    color: #4338ca;
+    border-color: #6366f1;
+    background-color: #eef2ff;
+}
+
+.storm-panel {
+    display: none;
+}
+
+.storm-panel.active {
+    display: block;
+    animation: fadeIn 0.2s ease-out;
+}
+
+.storm-importance-high {
+    background-color: #fef2f2;
+    color: #b91c1c;
+}
+
+.storm-importance-medium {
+    background-color: #fffbeb;
+    color: #b45309;
+}
+
+.storm-importance-low {
+    background-color: #f8fafc;
+    color: #475569;
+}
+
+.storm-turn-writer {
+    border-left: 3px solid #6366f1;
+    background: #f8fafc;
+}
+
+.storm-turn-expert {
+    border-left: 3px solid #059669;
+    background: #f0fdf4;
 }
 
 /* PDF text preview */

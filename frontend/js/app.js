@@ -18,6 +18,8 @@ const state = {
     paperBlueprint: null,
     latestDraft: null,
     referencePapers: [],
+    stormSession: null,
+    stormStreaming: false,
 };
 
 const elements = {
@@ -57,14 +59,25 @@ const elements = {
     draftCitationsSummary: document.getElementById('draftCitationsSummary'),
     draftReferencesPanel: document.getElementById('draftReferencesPanel'),
     sidebarNavButtons: document.querySelectorAll('.sidebar-nav-btn'),
-    featureToggles: document.querySelectorAll('.feature-toggle'),
+    workspacePanels: document.querySelectorAll('.workspace-panel'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
     papersListContainer: document.getElementById('papersListContainer'),
     collectionWorkspace: document.getElementById('collectionWorkspace'),
+    collectionsEmpty: document.getElementById('collectionsEmpty'),
     collectionTabsBar: document.getElementById('collectionTabsBar'),
     collectionTabContent: document.getElementById('collectionTabContent'),
     selectionDock: document.getElementById('selectionDock'),
     dockSelectedCount: document.getElementById('dockSelectedCount'),
+    stormTopicInput: document.getElementById('stormTopicInput'),
+    stormMaxPerspectives: document.getElementById('stormMaxPerspectives'),
+    stormMaxTurns: document.getElementById('stormMaxTurns'),
+    stormMaxPapers: document.getElementById('stormMaxPapers'),
+    stormRetrievePapers: document.getElementById('stormRetrievePapers'),
+    stormRunBtn: document.getElementById('stormRunBtn'),
+    stormPerspectivesOnlyBtn: document.getElementById('stormPerspectivesOnlyBtn'),
+    stormProgress: document.getElementById('stormProgress'),
+    stormOutput: document.getElementById('stormOutput'),
+    stormLlmBadge: document.getElementById('stormLlmBadge'),
 };
 
 function setLoading(button, isLoading, loadingText = 'Loading...') {
@@ -759,36 +772,35 @@ function renderDraftReferences(draft) {
     `;
 }
 
-function bindSidebarUX() {
-    const featureAliases = {
-        'feature-results': ['feature-results', 'feature-paper-list'],
+function showWorkspacePanel(targetId) {
+    const panelAliases = {
+        'feature-results': 'feature-results',
+        'feature-paper-list': 'feature-results',
     };
+    const resolvedId = panelAliases[targetId] || targetId;
 
-    elements.sidebarNavButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            const target = button.dataset.navTarget;
-            const section = document.getElementById(target);
-            if (section) {
-                section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-            elements.sidebarNavButtons.forEach(btn => {
-                btn.classList.remove('bg-indigo-50', 'text-indigo-700');
-                btn.classList.add('text-slate-600');
-            });
-            button.classList.add('bg-indigo-50', 'text-indigo-700');
-            button.classList.remove('text-slate-600');
-        });
+    elements.workspacePanels.forEach((panel) => {
+        const isActive = panel.id === resolvedId;
+        panel.classList.toggle('hidden', !isActive);
+        if (isActive) {
+            panel.classList.add('fade-in');
+        }
     });
 
-    elements.featureToggles.forEach(toggle => {
-        toggle.addEventListener('change', () => {
-            const target = toggle.dataset.featureTarget;
-            const ids = featureAliases[target] || [target];
-            ids.forEach(id => {
-                const section = document.getElementById(id);
-                if (!section) return;
-                section.classList.toggle('hidden', !toggle.checked);
-            });
+    elements.sidebarNavButtons.forEach((btn) => {
+        const active = btn.dataset.navTarget === resolvedId;
+        btn.classList.toggle('bg-indigo-50', active);
+        btn.classList.toggle('text-indigo-700', active);
+        btn.classList.toggle('text-slate-600', !active);
+    });
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function bindSidebarUX() {
+    elements.sidebarNavButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+            showWorkspacePanel(button.dataset.navTarget);
         });
     });
 }
@@ -907,6 +919,7 @@ async function searchPapers() {
 
     setLoading(elements.searchBtn, true, 'Searching…');
     initStreamingSearchState(query);
+    showWorkspacePanel('feature-results');
 
     try {
         const response = await fetch(`${API_BASE_URL}/api/v1/agents/research/iterative/stream`, {
@@ -1282,11 +1295,14 @@ function renderCollectionTabPanel(tab) {
 
 function renderCollectionWorkspace() {
     if (!elements.collectionWorkspace) return;
+    if (elements.collectionsEmpty) {
+        elements.collectionsEmpty.classList.toggle('hidden', state.collectionTabs.length > 0);
+    }
 
     if (!state.collectionTabs.length) {
         elements.collectionWorkspace.classList.add('hidden');
-        elements.collectionTabsBar.innerHTML = '';
-        elements.collectionTabContent.innerHTML = '';
+        if (elements.collectionTabsBar) elements.collectionTabsBar.innerHTML = '';
+        if (elements.collectionTabContent) elements.collectionTabContent.innerHTML = '';
         return;
     }
 
@@ -1394,7 +1410,7 @@ async function openSelectedPapersTab() {
         clearSelectedPapers();
 
         renderCollectionWorkspace();
-        elements.collectionWorkspace?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        showWorkspacePanel('feature-collections');
         await loadCollectionMetadata(tab);
     } catch (err) {
         alert(err.message || 'Failed to open selected papers.');
@@ -1575,21 +1591,377 @@ function bindSelectionControls() {
 }
 
 async function loadLlmStatus() {
-    if (!elements.llmStatusBadge) return;
+    const badges = [elements.llmStatusBadge, elements.stormLlmBadge].filter(Boolean);
+    if (!badges.length) return;
     try {
         const response = await fetch(`${API_BASE_URL}/api/v1/agents/status`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        if (data.llm_enabled) {
-            elements.llmStatusBadge.textContent = `${data.llm_provider || 'LLM'}: ${data.llm_model || 'ready'}`;
-            elements.llmStatusBadge.className = 'text-xs px-2.5 py-1 rounded-md bg-green-50 text-green-700 whitespace-nowrap';
-        } else {
-            elements.llmStatusBadge.textContent = 'No LLM — set OLLAMA_MODEL';
-            elements.llmStatusBadge.className = 'text-xs px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 whitespace-nowrap';
-        }
+        badges.forEach((badge) => {
+            if (data.llm_enabled) {
+                badge.textContent = `${data.llm_provider || 'LLM'}: ${data.llm_model || 'ready'}`;
+                badge.className = 'text-xs px-2.5 py-1 rounded-md bg-green-50 text-green-700 whitespace-nowrap';
+            } else {
+                badge.textContent = 'No LLM — set OLLAMA_MODEL';
+                badge.className = 'text-xs px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 whitespace-nowrap';
+            }
+        });
     } catch {
-        elements.llmStatusBadge.textContent = 'Backend offline';
-        elements.llmStatusBadge.className = 'text-xs px-2.5 py-1 rounded-md bg-red-50 text-red-700 whitespace-nowrap';
+        badges.forEach((badge) => {
+            badge.textContent = 'Backend offline';
+            badge.className = 'text-xs px-2.5 py-1 rounded-md bg-red-50 text-red-700 whitespace-nowrap';
+        });
+    }
+}
+
+function setStormProgress(message) {
+    if (!elements.stormProgress) return;
+    elements.stormProgress.classList.remove('hidden');
+    elements.stormProgress.textContent = message;
+}
+
+function importanceClass(level) {
+    const value = String(level || 'medium').toLowerCase();
+    if (value === 'high') return 'storm-importance-high';
+    if (value === 'low') return 'storm-importance-low';
+    return 'storm-importance-medium';
+}
+
+function renderOutlineTree(sections, depth = 0) {
+    if (!sections?.length) return '<p class="text-sm text-slate-500">No outline sections yet.</p>';
+    return `
+        <ul class="space-y-2 ${depth ? 'mt-2 ml-4 border-l border-slate-200 pl-3' : ''}">
+            ${sections.map((section) => `
+                <li>
+                    <p class="text-sm font-medium text-slate-900">${escapeHtml(section.name || '')}</p>
+                    ${section.brief ? `<p class="text-sm text-slate-600">${escapeHtml(section.brief)}</p>` : ''}
+                    ${renderOutlineTree(section.children || [], depth + 1)}
+                </li>
+            `).join('')}
+        </ul>
+    `;
+}
+
+function bindStormTabs(root) {
+    if (!root) return;
+    const buttons = root.querySelectorAll('.storm-tab-btn');
+    const panels = root.querySelectorAll('.storm-panel');
+    buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+            const tab = button.dataset.stormTab;
+            buttons.forEach((btn) => btn.classList.toggle('active', btn === button));
+            panels.forEach((panel) => panel.classList.toggle('active', panel.dataset.stormPanel === tab));
+        });
+    });
+}
+
+function renderStormReport(data) {
+    if (!elements.stormOutput) return;
+    const goal = data.research_goal || {};
+    const perspectives = data.perspectives || [];
+    const gaps = data.knowledge_gaps || [];
+    const roadmap = data.research_roadmap || [];
+    const suggested = data.suggested_next_papers || [];
+    const discussions = data.expert_discussions || [];
+    const hasFullRun = discussions.length || gaps.length || roadmap.length || data.mind_map;
+
+    const tabs = [
+        { id: 'overview', label: 'Overview', show: true },
+        { id: 'perspectives', label: `Perspectives (${perspectives.length})`, show: perspectives.length > 0 },
+        { id: 'interviews', label: `Interviews (${discussions.length})`, show: discussions.length > 0 },
+        { id: 'gaps', label: `Gaps (${gaps.length})`, show: gaps.length > 0 },
+        { id: 'roadmap', label: `Roadmap (${roadmap.length})`, show: roadmap.length > 0 },
+        { id: 'map', label: 'Mind map', show: Boolean(data.mind_map) },
+        { id: 'papers', label: `Next papers (${suggested.length})`, show: suggested.length > 0 },
+        { id: 'outline', label: 'Outline', show: Boolean(data.outline) },
+        { id: 'report', label: 'Markdown', show: Boolean(data.report_markdown) },
+    ].filter((tab) => tab.show);
+
+    const activeTab = tabs[0]?.id || 'overview';
+
+    const assumptions = (goal.assumptions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')
+        || '<li class="text-slate-500">None listed</li>';
+    const ambiguous = (goal.ambiguous_terms || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')
+        || '<li class="text-slate-500">None listed</li>';
+
+    const perspectiveHtml = perspectives.map((p) => `
+        <article class="rounded-xl border border-slate-200 p-4 hover:border-indigo-200 transition">
+            <div class="flex items-start justify-between gap-3 mb-2">
+                <h4 class="font-semibold text-slate-900">${escapeHtml(p.label)}</h4>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">#${escapeHtml(p.priority)}</span>
+            </div>
+            <p class="text-sm text-slate-600">${escapeHtml(p.description)}</p>
+            <div class="mt-3 pt-3 border-t border-slate-100 space-y-1">
+                <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Why it matters:</span> ${escapeHtml(p.why_it_matters || '—')}</p>
+                <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Expert:</span> ${escapeHtml(p.expert_persona || '—')}</p>
+            </div>
+        </article>
+    `).join('') || '<p class="text-sm text-slate-500">No perspectives yet.</p>';
+
+    const discussionHtml = discussions.map((d, idx) => {
+        const turns = (d.turns || []).map((t) => `
+            <div class="rounded-lg px-3 py-2 ${t.role === 'writer' ? 'storm-turn-writer' : 'storm-turn-expert'}">
+                <p class="text-[11px] font-semibold uppercase tracking-wide ${t.role === 'writer' ? 'text-indigo-600' : 'text-emerald-700'}">${escapeHtml(t.role)}</p>
+                <p class="text-sm text-slate-700 mt-1">${escapeHtml(t.content)}</p>
+                ${t.role === 'expert' ? `
+                    <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                        <span class="px-2 py-0.5 rounded-full bg-white/80 text-slate-600">Confidence: ${escapeHtml(t.confidence || 'medium')}</span>
+                        ${(t.citations || []).length ? `<span class="px-2 py-0.5 rounded-full bg-white/80 text-slate-600">Cited: ${escapeHtml((t.citations || []).join('; '))}</span>` : ''}
+                    </div>
+                    ${(t.missing_evidence || []).length ? `<p class="text-xs text-amber-700 mt-2">Missing evidence: ${escapeHtml((t.missing_evidence || []).join('; '))}</p>` : ''}
+                ` : ''}
+            </div>
+        `).join('');
+        return `
+            <details class="rounded-xl border border-slate-200 overflow-hidden" ${idx === 0 ? 'open' : ''}>
+                <summary class="cursor-pointer px-4 py-3 bg-slate-50 hover:bg-slate-100 font-medium text-slate-900">
+                    ${escapeHtml(d.perspective_label || 'Perspective')}
+                    <span class="ml-2 text-xs font-normal text-slate-500">${escapeHtml(d.expert_persona || '')}</span>
+                </summary>
+                <div class="p-4 space-y-2">${turns}</div>
+            </details>
+        `;
+    }).join('') || '<p class="text-sm text-slate-500">Run full STORM to generate interviews.</p>';
+
+    const gapsHtml = gaps.map((g) => `
+        <li class="rounded-xl border border-slate-200 p-3 flex gap-3">
+            <span class="shrink-0 text-[11px] font-semibold px-2 py-1 rounded-md h-fit ${importanceClass(g.importance)}">
+                ${escapeHtml((g.importance || 'medium').toUpperCase())}
+            </span>
+            <div>
+                <p class="text-sm text-slate-800">${escapeHtml(g.gap || '')}</p>
+                <p class="text-xs text-slate-500 mt-1">${escapeHtml((g.gap_type || '').replaceAll('_', ' '))}${g.notes ? ` · ${escapeHtml(g.notes)}` : ''}</p>
+            </div>
+        </li>
+    `).join('') || '<p class="text-sm text-slate-500">No gaps identified yet.</p>';
+
+    const roadmapHtml = roadmap.map((t, idx) => `
+        <article class="rounded-xl border border-slate-200 p-4">
+            <div class="flex items-start justify-between gap-3 mb-2">
+                <h4 class="font-medium text-slate-900">Task ${idx + 1}</h4>
+                <span class="text-[11px] font-semibold px-2 py-1 rounded-md ${importanceClass(t.priority)}">${escapeHtml((t.priority || 'medium').toUpperCase())}</span>
+            </div>
+            <p class="text-sm text-slate-800">${escapeHtml(t.objective || '')}</p>
+            <dl class="mt-3 grid sm:grid-cols-2 gap-2 text-sm">
+                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Evidence needed</dt><dd class="text-slate-600">${escapeHtml(t.required_evidence || '—')}</dd></div>
+                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Expected output</dt><dd class="text-slate-600">${escapeHtml(t.expected_output || '—')}</dd></div>
+            </dl>
+            ${(t.dependencies || []).length ? `<p class="text-xs text-slate-500 mt-2">Depends on: ${escapeHtml((t.dependencies || []).join('; '))}</p>` : ''}
+        </article>
+    `).join('') || '<p class="text-sm text-slate-500">No roadmap tasks yet.</p>';
+
+    const suggestedHtml = suggested.map((s) => `
+        <li class="rounded-xl border border-slate-200 p-3">
+            <p class="text-sm font-medium text-slate-900">
+                ${s.known_title ? `Read: ${escapeHtml(s.known_title)}` : `Search: ${escapeHtml(s.query || '')}`}
+            </p>
+            <p class="text-sm text-slate-600 mt-1">${escapeHtml(s.rationale || '')}</p>
+            ${s.perspective_label ? `<p class="text-xs text-slate-400 mt-1">${escapeHtml(s.perspective_label)}</p>` : ''}
+        </li>
+    `).join('') || '<p class="text-sm text-slate-500">No retrieval suggestions yet.</p>';
+
+    elements.stormOutput.innerHTML = `
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="font-semibold text-slate-900">Research dossier</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">Session ${escapeHtml(data.session_id || '—')}${hasFullRun ? '' : ' · perspectives preview'}</p>
+                </div>
+                <div class="flex flex-wrap gap-2 text-xs">
+                    <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${perspectives.length} perspectives</span>
+                    <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${discussions.length} interviews</span>
+                    <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${gaps.length} gaps</span>
+                </div>
+            </div>
+
+            <div class="px-4 pt-3 overflow-x-auto">
+                <div class="flex gap-2 min-w-max pb-1">
+                    ${tabs.map((tab) => `
+                        <button type="button" class="storm-tab-btn px-3 py-1.5 rounded-lg border border-transparent text-sm font-medium text-slate-600 hover:bg-slate-50 ${tab.id === activeTab ? 'active' : ''}" data-storm-tab="${tab.id}">
+                            ${escapeHtml(tab.label)}
+                        </button>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="p-5">
+                <div class="storm-panel ${activeTab === 'overview' ? 'active' : ''}" data-storm-panel="overview">
+                    <div class="grid lg:grid-cols-2 gap-4">
+                        <div class="rounded-xl border border-slate-200 p-4">
+                            <h4 class="text-sm font-semibold text-slate-900 mb-3">Research goal</h4>
+                            <dl class="space-y-2 text-sm">
+                                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Topic</dt><dd class="text-slate-800">${escapeHtml(goal.topic || '—')}</dd></div>
+                                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Domain</dt><dd class="text-slate-800">${escapeHtml(goal.domain || '—')}</dd></div>
+                                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Intended outcome</dt><dd class="text-slate-800">${escapeHtml(goal.intended_outcome || '—')}</dd></div>
+                                <div><dt class="text-xs uppercase tracking-wide text-slate-400">Confidence</dt><dd class="text-slate-800">${escapeHtml(goal.confidence || 'medium')}</dd></div>
+                            </dl>
+                        </div>
+                        <div class="grid gap-4">
+                            <div class="rounded-xl border border-slate-200 p-4">
+                                <h4 class="text-sm font-semibold text-slate-900 mb-2">Assumptions</h4>
+                                <ul class="list-disc pl-5 space-y-1 text-sm text-slate-700">${assumptions}</ul>
+                            </div>
+                            <div class="rounded-xl border border-slate-200 p-4">
+                                <h4 class="text-sm font-semibold text-slate-900 mb-2">Ambiguous terms</h4>
+                                <ul class="list-disc pl-5 space-y-1 text-sm text-slate-700">${ambiguous}</ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'perspectives' ? 'active' : ''}" data-storm-panel="perspectives">
+                    <div class="grid gap-3 md:grid-cols-2">${perspectiveHtml}</div>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'interviews' ? 'active' : ''}" data-storm-panel="interviews">
+                    <div class="space-y-3">${discussionHtml}</div>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'gaps' ? 'active' : ''}" data-storm-panel="gaps">
+                    <ul class="space-y-3">${gapsHtml}</ul>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'roadmap' ? 'active' : ''}" data-storm-panel="roadmap">
+                    <div class="space-y-3">${roadmapHtml}</div>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'map' ? 'active' : ''}" data-storm-panel="map">
+                    <pre class="text-xs sm:text-sm bg-slate-900 text-slate-100 rounded-xl p-4 overflow-x-auto whitespace-pre-wrap leading-relaxed">${escapeHtml(data.mind_map || '')}</pre>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'papers' ? 'active' : ''}" data-storm-panel="papers">
+                    <ul class="space-y-3">${suggestedHtml}</ul>
+                </div>
+
+                <div class="storm-panel ${activeTab === 'outline' ? 'active' : ''}" data-storm-panel="outline">
+                    ${renderOutlineTree(data.outline?.sections || [])}
+                </div>
+
+                <div class="storm-panel ${activeTab === 'report' ? 'active' : ''}" data-storm-panel="report">
+                    <pre class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl p-4 overflow-x-auto whitespace-pre-wrap max-h-[32rem] leading-relaxed">${escapeHtml(data.report_markdown || '')}</pre>
+                </div>
+            </div>
+        </div>
+    `;
+
+    bindStormTabs(elements.stormOutput);
+}
+
+async function consumeStormStream(response) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult = null;
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() || '';
+        for (const part of parts) {
+            const line = part.split('\n').find((l) => l.startsWith('data: '));
+            if (!line) continue;
+            try {
+                const event = JSON.parse(line.slice(6));
+                if (event.type === 'phase' || event.type === 'status') {
+                    setStormProgress(event.message || `Phase ${event.phase || ''}`);
+                } else if (event.type === 'perspectives') {
+                    renderStormReport({
+                        session_id: event.session_id,
+                        research_goal: state.stormSession?.research_goal,
+                        perspectives: event.perspectives,
+                    });
+                } else if (event.type === 'research_goal') {
+                    state.stormSession = {
+                        ...(state.stormSession || {}),
+                        session_id: event.session_id,
+                        research_goal: event.research_goal,
+                    };
+                } else if (event.type === 'result') {
+                    finalResult = event.output;
+                } else if (event.type === 'error') {
+                    throw new Error(event.message || 'STORM stream error');
+                }
+            } catch (err) {
+                if (err instanceof SyntaxError) {
+                    console.warn('Failed to parse STORM stream event:', err);
+                } else {
+                    throw err;
+                }
+            }
+        }
+    }
+    return finalResult;
+}
+
+async function runStormPipeline() {
+    const topic = (elements.stormTopicInput?.value || '').trim();
+    if (!topic) return;
+    if (state.stormStreaming) return;
+
+    const maxPerspectives = parseInt(elements.stormMaxPerspectives?.value, 10) || 7;
+    const maxTurns = parseInt(elements.stormMaxTurns?.value, 10) || 4;
+    const maxPapers = parseInt(elements.stormMaxPapers?.value, 10);
+    const retrievePapers = Boolean(elements.stormRetrievePapers?.checked) && maxPapers > 0;
+
+    state.stormStreaming = true;
+    setLoading(elements.stormRunBtn, true, 'Running STORM…');
+    setStormProgress('Starting STORM pipeline…');
+    if (elements.stormOutput) elements.stormOutput.innerHTML = '';
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/storm/run/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                topic,
+                max_perspectives: maxPerspectives,
+                max_turns: maxTurns,
+                max_papers_per_perspective: Number.isFinite(maxPapers) ? maxPapers : 6,
+                retrieve_papers: retrievePapers,
+                build_outline: true,
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await consumeStormStream(response);
+        if (!result) throw new Error('STORM stream ended without a result');
+        state.stormSession = result;
+        setStormProgress('STORM complete.');
+        renderStormReport(result);
+    } catch (err) {
+        showError(elements.stormOutput, err.message || String(err));
+        setStormProgress('STORM failed.');
+    } finally {
+        state.stormStreaming = false;
+        setLoading(elements.stormRunBtn, false);
+    }
+}
+
+async function runStormPerspectivesOnly() {
+    const topic = (elements.stormTopicInput?.value || '').trim();
+    if (!topic) return;
+    setLoading(elements.stormPerspectivesOnlyBtn, true, 'Discovering…');
+    setStormProgress('Discovering perspectives…');
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/storm/perspectives`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                topic,
+                max_perspectives: parseInt(elements.stormMaxPerspectives?.value, 10) || 7,
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        state.stormSession = data;
+        setStormProgress('Perspectives ready. Run full STORM for interviews and roadmap.');
+        renderStormReport(data);
+    } catch (err) {
+        showError(elements.stormOutput, err.message || String(err));
+        setStormProgress('Perspective discovery failed.');
+    } finally {
+        setLoading(elements.stormPerspectivesOnlyBtn, false);
     }
 }
 
@@ -1617,6 +1989,11 @@ async function loadSources() {
 
 elements.searchBtn.addEventListener('click', searchPapers);
 elements.searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchPapers(); });
+elements.stormRunBtn?.addEventListener('click', runStormPipeline);
+elements.stormPerspectivesOnlyBtn?.addEventListener('click', runStormPerspectivesOnly);
+elements.stormTopicInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) runStormPipeline();
+});
 elements.authorSearchBtn?.addEventListener('click', () => {
     searchAuthorPapers(elements.authorSearchInput?.value);
 });
@@ -1646,18 +2023,21 @@ elements.reviseSectionBtn?.addEventListener('click', reviseCurrentDraft);
 elements.tryQueries.forEach(btn => {
     btn.addEventListener('click', () => {
         elements.searchInput.value = btn.textContent;
+        showWorkspacePanel('feature-discovery');
         searchPapers();
     });
 });
 
 showEmpty(
     elements.searchProgressContainer,
-    'Ask a research question',
-    'The agent will plan search queries and find relevant papers. Select papers to open a collection tab.'
+    'No search yet',
+    'Go to Paper Search, run the agent, then review papers here.'
 );
 
 renderReferenceSetSummary();
+renderCollectionWorkspace();
 loadSources();
 loadLlmStatus();
 bindSelectionControls();
 bindSidebarUX();
+showWorkspacePanel('feature-storm');

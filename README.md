@@ -9,12 +9,12 @@ Topic-first long-form research writing inspired by Stanford **STORM** (*Synthesi
 
 | Step | Capability | Status |
 |------|------------|--------|
-| 1 | **Perspective discovery** — mine diverse viewpoints for a topic (related articles / corpus / LLM) | Planned |
-| 2 | **Perspective-guided conversations** — simulate writer↔expert dialogues per perspective, grounded in retrieved sources | Planned |
-| 3 | **Information curation** — collect Q&A turns and references into a research dossier | Planned |
-| 4 | **STORM outline** — draft outline from prior knowledge, then refine with conversation evidence | Planned |
-| 5 | **Section writing with citations** — write the article section-by-section from the outline + refs | Planned |
-| 6 | **Polish / export** — coherence pass and Markdown (or similar) export | Planned |
+| 1 | **Perspective discovery** — research goal analysis + diverse viewpoints (5–10) | Done |
+| 2 | **Perspective-guided conversations** — writer↔expert dialogues grounded in retrieved papers | Done |
+| 3 | **Information curation** — dossier with turns, gaps, roadmap, mind map, suggested retrievals | Done |
+| 4 | **STORM outline** — draft outline from prior, refine with conversation evidence | Done |
+| 5 | **Section writing with citations** — write the article section-by-section from the outline + refs | Planned (reuse Phase 3 WritingAgent) |
+| 6 | **Polish / export** — coherence pass and Markdown export | Partial (report Markdown available) |
 
 ## Phase overview
 
@@ -83,4 +83,4 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-Inherited Phase 3 suite until STORM-specific tests land.
+Inherited Phase 3 suite plus `tests/test_storm.py` for perspectives, conversations, outline, and full STORM runs.
