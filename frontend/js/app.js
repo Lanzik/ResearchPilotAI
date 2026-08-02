@@ -62,6 +62,10 @@ const elements = {
     draftCitationsSummary: document.getElementById('draftCitationsSummary'),
     draftReferencesPanel: document.getElementById('draftReferencesPanel'),
     sidebarNavButtons: document.querySelectorAll('.sidebar-nav-btn'),
+    sidebarAsideCheckboxes: document.querySelectorAll('.sidebar-aside-cb'),
+    sidebarCollectionCheckboxes: document.querySelectorAll('.sidebar-collection-cb'),
+    workspaceShell: document.getElementById('workspaceShell'),
+    sidebarCollapseBtn: document.getElementById('sidebarCollapseBtn'),
     workspacePanels: document.querySelectorAll('.workspace-panel'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
     papersListContainer: document.getElementById('papersListContainer'),
@@ -352,7 +356,8 @@ function updateStyleBlueprintVisibility() {
     if (!section) return;
 
     const ready = Boolean(state.selectedAuthor && state.authorCorpusPapers.length);
-    section.classList.toggle('hidden', !ready);
+    const userVisible = isAsideSectionEnabled('styleBlueprintSection');
+    section.classList.toggle('hidden', !(ready && userVisible));
 
     if (!ready) {
         if (elements.blueprintOutput) {
@@ -812,14 +817,79 @@ function renderDraftReferences(draft) {
     `;
 }
 
-function showWorkspacePanel(targetId) {
-    const panelAliases = {
-        'feature-results': 'feature-discovery',
-        'feature-paper-list': 'feature-discovery',
-        'feature-author-corpus': 'feature-discovery',
-        'feature-blueprint': 'feature-discovery',
-    };
-    const resolvedId = panelAliases[targetId] || targetId;
+const PANEL_ALIASES = {
+    'feature-results': 'feature-discovery',
+    'feature-paper-list': 'feature-discovery',
+    'feature-author-corpus': 'feature-discovery',
+    'feature-blueprint': 'feature-discovery',
+    'feature-collections': 'feature-discovery',
+};
+
+function resolvePanelId(targetId) {
+    return PANEL_ALIASES[targetId] || targetId;
+}
+
+function isAsideSectionEnabled(sectionId) {
+    const checkbox = document.querySelector(`.sidebar-aside-cb[data-aside-target="${sectionId}"]`);
+    return !checkbox || checkbox.checked;
+}
+
+function isCollectionBlockEnabled(blockId) {
+    const checkbox = document.querySelector(`.sidebar-collection-cb[data-collection-target="${blockId}"]`);
+    return !checkbox || checkbox.checked;
+}
+
+function applyAsideSectionVisibility() {
+    elements.sidebarAsideCheckboxes.forEach((checkbox) => {
+        const sectionId = checkbox.dataset.asideTarget;
+        const section = document.getElementById(sectionId);
+        if (!section) return;
+
+        if (sectionId === 'styleBlueprintSection') {
+            updateStyleBlueprintVisibility();
+            return;
+        }
+
+        section.classList.toggle('aside-user-hidden', !checkbox.checked);
+    });
+}
+
+function applyCollectionSectionVisibility() {
+    const panelCheckbox = document.querySelector('.sidebar-collection-cb[data-collection-target="collectionsSection"]');
+    const panel = document.getElementById('collectionsSection');
+    if (panel && panelCheckbox) {
+        panel.classList.toggle('collection-user-hidden', !panelCheckbox.checked);
+    }
+
+    ['collection-block-metadata', 'collection-block-synthesis', 'collection-block-chat'].forEach((blockClass) => {
+        const enabled = isCollectionBlockEnabled(blockClass);
+        document.querySelectorAll(`.${blockClass}`).forEach((block) => {
+            block.classList.toggle('collection-user-hidden', !enabled);
+        });
+    });
+}
+
+function scrollToTarget(targetId) {
+    if (!targetId) return;
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    requestAnimationFrame(() => {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+}
+
+function showWorkspacePanel(targetId, options = {}) {
+    const resolvedId = resolvePanelId(targetId);
+    const scrollTarget = options.scrollTarget
+        || (targetId === 'feature-collections' ? 'collectionsSection' : null);
+
+    if (scrollTarget === 'collectionsSection') {
+        const panelCheckbox = document.querySelector('.sidebar-collection-cb[data-collection-target="collectionsSection"]');
+        if (panelCheckbox && !panelCheckbox.checked) {
+            panelCheckbox.checked = true;
+            applyCollectionSectionVisibility();
+        }
+    }
 
     elements.workspacePanels.forEach((panel) => {
         const isActive = panel.id === resolvedId;
@@ -830,13 +900,17 @@ function showWorkspacePanel(targetId) {
     });
 
     elements.sidebarNavButtons.forEach((btn) => {
-        const active = btn.dataset.navTarget === resolvedId;
-        btn.classList.toggle('bg-indigo-50', active);
-        btn.classList.toggle('text-indigo-700', active);
-        btn.classList.toggle('text-slate-600', !active);
+        const shouldHighlight = btn.dataset.navTarget === resolvedId;
+        btn.classList.toggle('bg-indigo-50', shouldHighlight);
+        btn.classList.toggle('text-indigo-700', shouldHighlight);
+        btn.classList.toggle('text-slate-600', !shouldHighlight);
     });
 
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (scrollTarget) {
+        scrollToTarget(scrollTarget);
+    } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
 }
 
 function scrollToSearchResults() {
@@ -855,12 +929,64 @@ function scrollToAuthorCorpus() {
     });
 }
 
+function setSidebarCollapsed(collapsed) {
+    if (!elements.workspaceShell) return;
+    elements.workspaceShell.classList.toggle('sidebar-collapsed', collapsed);
+    if (elements.sidebarCollapseBtn) {
+        elements.sidebarCollapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        elements.sidebarCollapseBtn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    }
+    try {
+        localStorage.setItem('rp-sidebar-collapsed', collapsed ? '1' : '0');
+    } catch (_) {
+        /* ignore storage errors */
+    }
+}
+
 function bindSidebarUX() {
     elements.sidebarNavButtons.forEach((button) => {
         button.addEventListener('click', () => {
-            showWorkspacePanel(button.dataset.navTarget);
+            showWorkspacePanel(button.dataset.navTarget, {
+                scrollTarget: button.dataset.scrollTarget || null,
+            });
         });
     });
+
+    elements.sidebarAsideCheckboxes.forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+            applyAsideSectionVisibility();
+        });
+    });
+
+    elements.sidebarCollectionCheckboxes.forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+            applyCollectionSectionVisibility();
+        });
+    });
+
+    elements.sidebarCollapseBtn?.addEventListener('click', () => {
+        const collapsed = !elements.workspaceShell?.classList.contains('sidebar-collapsed');
+        setSidebarCollapsed(collapsed);
+    });
+
+    // Collapsed checkbox rows still toggle via the icon/label click.
+    document.querySelectorAll('.sidebar-aside-toggle').forEach((label) => {
+        label.addEventListener('click', (event) => {
+            if (!elements.workspaceShell?.classList.contains('sidebar-collapsed')) return;
+            if (event.target.matches('input[type="checkbox"]')) return;
+            const checkbox = label.querySelector('input[type="checkbox"]');
+            if (!checkbox) return;
+            event.preventDefault();
+            checkbox.checked = !checkbox.checked;
+            checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+    });
+
+    try {
+        setSidebarCollapsed(localStorage.getItem('rp-sidebar-collapsed') === '1');
+    } catch (_) {
+        setSidebarCollapsed(false);
+    }
 }
 
 function initStreamingSearchState(query) {
@@ -1293,7 +1419,7 @@ function renderCollectionTabPanel(tab) {
 
     return `
         <div class="space-y-4">
-            <div class="bg-white rounded-xl border border-slate-200 p-6">
+            <div class="collection-block-metadata bg-white rounded-xl border border-slate-200 p-6">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h3 class="text-lg font-semibold text-slate-900">Extracted metadata</h3>
                     ${tab.metadataLoading ? '<span class="text-sm text-indigo-600">Extracting…</span>' : ''}
@@ -1314,7 +1440,7 @@ function renderCollectionTabPanel(tab) {
                 </div>
             </div>
 
-            <div class="bg-white rounded-xl border border-slate-200 p-6">
+            <div class="collection-block-synthesis bg-white rounded-xl border border-slate-200 p-6">
                 <h3 class="text-lg font-semibold text-slate-900 mb-2">Synthesis</h3>
                 <p class="text-sm text-slate-500 mb-4">Request a summary of the selected papers when you are ready.</p>
                 <div class="flex flex-col sm:flex-row gap-2 mb-4">
@@ -1335,7 +1461,7 @@ function renderCollectionTabPanel(tab) {
                 <div class="text-slate-700 whitespace-pre-wrap text-sm leading-relaxed min-h-[4rem]">${escapeHtml(tab.synthesis) || (tab.synthesisLoading ? 'Generating synthesis…' : 'No synthesis yet.')}</div>
             </div>
 
-            <div class="bg-white rounded-xl border border-slate-200 p-6">
+            <div class="collection-block-chat bg-white rounded-xl border border-slate-200 p-6">
                 <h3 class="text-lg font-semibold text-slate-900 mb-4">Chat about these papers</h3>
                 <div class="max-h-80 overflow-y-auto mb-4 p-3 rounded-xl bg-slate-50 border border-slate-100">${chatMessages || '<p class="text-sm text-slate-500">Ask questions about methods, themes, or gaps in the selected papers.</p>'}</div>
                 <div class="flex gap-2">
@@ -1366,6 +1492,7 @@ function renderCollectionWorkspace() {
         elements.collectionWorkspace.classList.add('hidden');
         if (elements.collectionTabsBar) elements.collectionTabsBar.innerHTML = '';
         if (elements.collectionTabContent) elements.collectionTabContent.innerHTML = '';
+        applyCollectionSectionVisibility();
         return;
     }
 
@@ -1392,6 +1519,7 @@ function renderCollectionWorkspace() {
 
     const activeTab = getCollectionTab(state.activeCollectionTabId);
     elements.collectionTabContent.innerHTML = activeTab ? renderCollectionTabPanel(activeTab) : '';
+    applyCollectionSectionVisibility();
 }
 
 function switchCollectionTab(tabId) {
@@ -1473,7 +1601,7 @@ async function openSelectedPapersTab() {
         clearSelectedPapers();
 
         renderCollectionWorkspace();
-        showWorkspacePanel('feature-collections');
+        showWorkspacePanel('feature-discovery', { scrollTarget: 'collectionsSection' });
         await loadCollectionMetadata(tab);
     } catch (err) {
         alert(err.message || 'Failed to open selected papers.');
@@ -2679,4 +2807,6 @@ loadSources();
 loadLlmStatus();
 bindSelectionControls();
 bindSidebarUX();
-showWorkspacePanel('feature-storm');
+applyAsideSectionVisibility();
+applyCollectionSectionVisibility();
+showWorkspacePanel('feature-discovery');

@@ -44,32 +44,102 @@
         </header>
 
         <main class="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6">
-            <div class="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-6 xl:gap-8">
-                <aside class="mb-6 lg:mb-0">
-                    <div class="bg-white rounded-2xl border border-slate-200 p-4 sticky top-20">
-                        <p class="text-sm font-semibold text-slate-900 mb-4">Workspace</p>
+            <div id="workspaceShell" class="workspace-shell">
+                <aside id="leftSidebar" class="left-sidebar mb-6 lg:mb-0">
+                    <div class="left-sidebar-card bg-white rounded-2xl border border-slate-200 sticky top-20">
+                        <div class="left-sidebar-header">
+                            <p class="sidebar-label text-sm font-semibold text-slate-900">Workspace</p>
+                            <button
+                                type="button"
+                                id="sidebarCollapseBtn"
+                                class="sidebar-collapse-btn"
+                                aria-expanded="true"
+                                aria-controls="leftSidebar"
+                                title="Collapse sidebar"
+                            >
+                                <svg class="sidebar-collapse-icon sidebar-collapse-icon-open" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+                                </svg>
+                                <svg class="sidebar-collapse-icon sidebar-collapse-icon-closed" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                                </svg>
+                            </button>
+                        </div>
 
-                        <p class="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Research</p>
-                        <nav class="space-y-1 mb-4">
-                            <button type="button" class="sidebar-nav-btn w-full text-left px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700" data-nav-target="feature-storm">STORM Studio</button>
-                            <button type="button" class="sidebar-nav-btn w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100" data-nav-target="feature-discovery">Paper Search</button>
+                        <nav class="space-y-1 mb-3">
+                            <button type="button" class="sidebar-nav-btn" data-nav-target="feature-discovery" title="Research Studio">
+                                <svg class="sidebar-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/></svg>
+                                <span class="sidebar-label">Research Studio</span>
+                            </button>
+                            <button type="button" class="sidebar-nav-btn" data-nav-target="feature-writing-studio" title="Writing Studio">
+                                <svg class="sidebar-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 20h9"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+                                <span class="sidebar-label">Writing Studio</span>
+                            </button>
+                            <button type="button" class="sidebar-nav-btn" data-nav-target="feature-storm" title="STORM Studio">
+                                <svg class="sidebar-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+                                <span class="sidebar-label">STORM Studio</span>
+                            </button>
                         </nav>
 
-                        <p class="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Writing</p>
-                        <nav class="space-y-1 mb-4">
-                            <button type="button" class="sidebar-nav-btn w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100" data-nav-target="feature-writing-studio">Writing Studio</button>
-                        </nav>
+                        <div class="border-t border-slate-100 pt-3 mb-3">
+                            <p class="sidebar-label sidebar-section-title">Collections</p>
+                            <p class="sidebar-hint">Show or hide blocks</p>
+                            <nav class="space-y-0.5" aria-label="Collections section visibility">
+                                <label class="sidebar-aside-toggle" title="Collections panel">
+                                    <input type="checkbox" class="sidebar-collection-cb" data-collection-target="collectionsSection" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+                                    <span class="sidebar-label">Panel</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Metadata">
+                                    <input type="checkbox" class="sidebar-collection-cb" data-collection-target="collection-block-metadata" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+                                    <span class="sidebar-label">Metadata</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Synthesis">
+                                    <input type="checkbox" class="sidebar-collection-cb" data-collection-target="collection-block-synthesis" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M8 6h11M8 12h11M8 18h7"/><path stroke-linecap="round" d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+                                    <span class="sidebar-label">Synthesis</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Chat">
+                                    <input type="checkbox" class="sidebar-collection-cb" data-collection-target="collection-block-chat" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 1 1 18 0z"/></svg>
+                                    <span class="sidebar-label">Chat</span>
+                                </label>
+                            </nav>
+                        </div>
 
-                        <p class="px-3 mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Library</p>
-                        <nav class="space-y-1">
-                            <button type="button" class="sidebar-nav-btn w-full text-left px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100" data-nav-target="feature-collections">Collections</button>
-                        </nav>
+                        <div class="border-t border-slate-100 pt-3">
+                            <p class="sidebar-label sidebar-section-title">Right panel</p>
+                            <p class="sidebar-hint">Show or hide blocks</p>
+                            <nav class="space-y-0.5" aria-label="Right panel sections">
+                                <label class="sidebar-aside-toggle" title="Author search">
+                                    <input type="checkbox" class="sidebar-aside-cb" data-aside-target="aside-author-search" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 21a7 7 0 0 0-14 0"/><circle cx="13" cy="8" r="4"/></svg>
+                                    <span class="sidebar-label">Author search</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Author matches">
+                                    <input type="checkbox" class="sidebar-aside-cb" data-aside-target="authorSearchResults" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a3 3 0 0 1 0 5.74"/></svg>
+                                    <span class="sidebar-label">Author matches</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Corpus papers">
+                                    <input type="checkbox" class="sidebar-aside-cb" data-aside-target="authorCorpusResults" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                                    <span class="sidebar-label">Corpus papers</span>
+                                </label>
+                                <label class="sidebar-aside-toggle" title="Style blueprint">
+                                    <input type="checkbox" class="sidebar-aside-cb" data-aside-target="styleBlueprintSection" checked>
+                                    <svg class="sidebar-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3z"/><path stroke-linecap="round" d="M5 19h14"/></svg>
+                                    <span class="sidebar-label">Style blueprint</span>
+                                </label>
+                            </nav>
+                        </div>
                     </div>
                 </aside>
 
                 <div id="workspacePanels">
                     <!-- STORM Studio -->
-                    <section id="feature-storm" class="workspace-panel feature-section" data-panel="feature-storm">
+                    <section id="feature-storm" class="workspace-panel feature-section hidden" data-panel="feature-storm">
                         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                             <div class="border-b border-slate-100 px-5 py-4 sm:px-6">
                                 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
@@ -151,13 +221,13 @@
                         <div id="stormOutput" class="mt-5"></div>
                     </section>
 
-                    <!-- Paper Search (+ Author Corpus right sidebar) -->
-                    <section id="feature-discovery" class="workspace-panel feature-section hidden" data-panel="feature-discovery">
+                    <!-- Research Studio (+ Author Corpus right sidebar) -->
+                    <section id="feature-discovery" class="workspace-panel feature-section" data-panel="feature-discovery">
                         <div class="paper-search-layout">
                             <div class="paper-search-main min-w-0">
                                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
                                     <div class="mb-4">
-                                        <h2 class="text-xl font-semibold text-slate-900">Paper Search</h2>
+                                        <h2 class="text-xl font-semibold text-slate-900">Research Studio</h2>
                                         <p class="text-sm text-slate-500 mt-1">Multi-round agentic search across academic sources. Select papers for collections or citations.</p>
                                     </div>
 
@@ -215,6 +285,23 @@
                                     </div>
                                 </div>
 
+                                <div id="collectionsSection" class="mt-5 collection-panel-section">
+                                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+                                        <div class="mb-4">
+                                            <h2 class="text-xl font-semibold text-slate-900">Collections</h2>
+                                            <p class="text-sm text-slate-500 mt-1">Selected paper sets for metadata, synthesis, and grounded chat.</p>
+                                        </div>
+                                        <div id="collectionWorkspace" class="hidden">
+                                            <div id="collectionTabsBar" class="flex flex-wrap items-end gap-1 border-b border-slate-200 mb-4"></div>
+                                            <div id="collectionTabContent"></div>
+                                        </div>
+                                        <div id="collectionsEmpty" class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
+                                            <p class="text-sm font-medium text-slate-700">No collections yet</p>
+                                            <p class="text-sm text-slate-500 mt-1">Select papers from search results, then open a collection tab.</p>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div id="searchResultsSection" class="mt-5">
                                     <div id="searchProgressContainer"></div>
                                     <div id="papersListContainer" class="mt-4"></div>
@@ -223,7 +310,7 @@
 
                             <aside id="authorCorpusSidebar" class="author-corpus-sidebar">
                                 <div class="author-corpus-float-stack">
-                                    <div class="author-corpus-float">
+                                    <div id="aside-author-search" class="author-corpus-float aside-panel-section">
                                         <div class="mb-3">
                                             <h2 class="text-lg font-semibold text-slate-900">Author Corpus</h2>
                                             <p class="text-xs text-slate-500 mt-1">Find an author and load papers for style analysis. Topic results stay available for citations.</p>
@@ -240,10 +327,10 @@
                                             </button>
                                         </div>
                                     </div>
-                                    <div id="authorSearchResults" class="author-corpus-float-slot"></div>
-                                    <div id="authorCorpusResults" class="author-corpus-float-slot"></div>
+                                    <div id="authorSearchResults" class="author-corpus-float-slot aside-panel-section"></div>
+                                    <div id="authorCorpusResults" class="author-corpus-float-slot aside-panel-section"></div>
 
-                                    <div id="styleBlueprintSection" class="hidden space-y-3">
+                                    <div id="styleBlueprintSection" class="hidden space-y-3 aside-panel-section">
                                         <div class="author-corpus-float">
                                             <div class="mb-3">
                                                 <h2 class="text-lg font-semibold text-slate-900">Style Blueprint</h2>
@@ -332,25 +419,8 @@
                         </div>
                     </section>
 
-                    <!-- Collections -->
-                    <section id="feature-collections" class="workspace-panel feature-section hidden" data-panel="feature-collections">
-                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
-                            <div class="mb-4">
-                                <h2 class="text-xl font-semibold text-slate-900">Collections</h2>
-                                <p class="text-sm text-slate-500 mt-1">Selected paper sets for metadata, synthesis, and grounded chat.</p>
-                            </div>
-                            <div id="collectionWorkspace" class="hidden">
-                                <div id="collectionTabsBar" class="flex flex-wrap items-end gap-1 border-b border-slate-200 mb-4"></div>
-                                <div id="collectionTabContent"></div>
-                            </div>
-                            <div id="collectionsEmpty" class="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-                                <p class="text-sm font-medium text-slate-700">No collections yet</p>
-                                <p class="text-sm text-slate-500 mt-1">Run Paper Search, select papers, then open a collection tab.</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- Legacy aliases (merged into Paper Search) -->
+                    <!-- Legacy aliases (merged into Research Studio) -->
+                    <section id="feature-collections" class="hidden" aria-hidden="true"></section>
                     <section id="feature-blueprint" class="hidden" aria-hidden="true"></section>
                     <section id="feature-author-corpus" class="hidden" aria-hidden="true"></section>
                     <section id="feature-results" class="hidden" aria-hidden="true"></section>
