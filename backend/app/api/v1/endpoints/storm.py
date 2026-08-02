@@ -15,6 +15,8 @@ from app.agents.storm_research_agent import StormResearchAgent
 from app.schemas.storm import (
     StormConversationRequest,
     StormConversationResponse,
+    StormMindMapRequest,
+    MindMapGraphSchema,
     StormOutlineRequest,
     StormOutlineSchema,
     StormPerspectiveRequest,
@@ -151,6 +153,24 @@ def build_outline(
     )
     return StormOutlineSchema(**result.output["outline"])
 
+
+@router.post("/mindmap")
+def build_mind_map(
+    body: StormMindMapRequest,
+    store: StormStore = Depends(get_storm_store),
+    agent: StormResearchAgent = Depends(get_storm_research_agent),
+) -> dict:
+    if store.get(body.session_id) is None:
+        raise HTTPException(status_code=404, detail="STORM session not found")
+    try:
+        result = agent.build_mind_map_for_session(body.session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "session_id": result["session_id"],
+        "mind_map": result["mind_map"],
+        "mind_map_graph": MindMapGraphSchema(**result["mind_map_graph"]).model_dump(),
+    }
 
 @router.post("/run", response_model=StormRunResponse)
 def run_storm(

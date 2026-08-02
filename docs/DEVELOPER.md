@@ -16,9 +16,9 @@
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8004
 
-cd frontend && python3 -m http.server 3003
+cd frontend && python3 -m http.server 3004
 ```
 
 Requires Python ≥ 3.13, [uv](https://docs.astral.sh/uv/), and optionally Ollama.
@@ -118,6 +118,7 @@ git worktree add ../ResearchPilot-agentic-search feature/agentic-search
 git worktree add ../ResearchPilot-paper-rag -b feature/paper-rag feature/agentic-search
 git worktree add ../ResearchPilot-writing-agent -b feature/writing-agent feature/paper-rag
 git worktree add ../ResearchPilot-storm-perspectives -b feature/storm-perspectives feature/writing-agent
+git worktree add ../ResearchPilot-storm-complete -b feature/storm-complete feature/storm-perspectives
 ```
 
 | Worktree | Branch | Scope |
@@ -125,7 +126,8 @@ git worktree add ../ResearchPilot-storm-perspectives -b feature/storm-perspectiv
 | `ResearchPilot-agentic-search` | `feature/agentic-search` | Phase 1 |
 | `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2 |
 | `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3 |
-| `ResearchPilot-storm-perspectives` | `feature/storm-perspectives` | Phase 4 (this) |
+| `ResearchPilot-storm-perspectives` | `feature/storm-perspectives` | Phase 4 baseline |
+| `ResearchPilot-storm-complete` | `feature/storm-complete` | Phase 4 complete (this) |
 
 ## Tests
 

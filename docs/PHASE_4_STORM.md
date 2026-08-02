@@ -1,8 +1,9 @@
 # Phase 4 — STORM & Perspective-Guided Conversations
 
-**Branch:** `feature/storm-perspectives`  
-**Worktree:** `ResearchPilot-storm-perspectives`  
-**Status:** Phase 4.1–4.3 implemented (perspectives, conversations, dossier, outline, research report); article writing still via Phase 3 WritingAgent
+**Branch:** `feature/storm-complete`  
+**Worktree:** `ResearchPilot-storm-complete`  
+**Base:** `feature/storm-perspectives`  
+**Status:** Phase 4.1–4.3 done; this worktree completes Phase 4 — article integration (4.4) + full UI/UX (4.5)
 
 ## Summary
 
@@ -133,6 +134,7 @@ Service                store                   article polish
 - [x] Worktree `ResearchPilot-storm-perspectives` on branch `feature/storm-perspectives`
 - [x] Phase 4 README + this scope doc
 - [x] Ports reserved: backend `8003`, frontend `3003`
+- [x] Completion worktree `ResearchPilot-storm-complete` on `feature/storm-complete` (ports `8004` / `3004`)
 
 ### Phase 4.1 — Perspective discovery
 
@@ -159,11 +161,14 @@ Service                store                   article polish
 
 - [ ] Section writing with citations from dossier
 - [ ] Optional polish pass
+- [ ] Handoff from STORM outline/session → Writing Studio draft flow
 
-### Phase 4.5 — Frontend & docs
+### Phase 4.5 — Frontend & docs (complete)
 
-- [x] STORM studio UI
+- [x] STORM studio UI (baseline)
 - [x] USER_GUIDE / API.md / AGENTS.md updates
+- [ ] End-to-end studio UX: stages, conversation viewer, dossier, outline, draft export
+- [ ] Integrate Search / Writing / STORM surfaces into one coherent flow
 
 ## Dependencies on earlier phases
 
@@ -193,6 +198,7 @@ Service                store                   article polish
 | Phase 2 (`paper-rag`) | 8001 | 3001 |
 | Phase 3 (`writing-agent`) | 8002 | 3002 |
 | Phase 4 (`storm-perspectives`) | 8003 | 3003 |
+| Phase 4 complete (`storm-complete`) | 8004 | 3004 |
 
 ## References
 

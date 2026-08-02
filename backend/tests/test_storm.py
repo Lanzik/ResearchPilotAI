@@ -145,6 +145,9 @@ def test_storm_research_agent_full_pipeline_report_sections():
     assert output["knowledge_gaps"]
     assert output["research_roadmap"]
     assert "Future Research" in output["mind_map"]
+    assert output["mind_map_graph"]["nodes"]
+    assert output["mind_map_graph"]["edges"]
+    assert any(n["group"] == "topic" for n in output["mind_map_graph"]["nodes"])
     assert output["suggested_next_papers"]
     report = output["report_markdown"]
     for heading in (
@@ -256,6 +259,9 @@ def test_storm_api_conversation_and_outline():
     app.dependency_overrides[get_perspective_agent] = lambda: perspective_agent
     app.dependency_overrides[get_conversation_simulator] = lambda: simulator
     app.dependency_overrides[get_outline_synthesizer] = lambda: synthesizer
+    app.dependency_overrides[get_storm_research_agent] = lambda: StormResearchAgent(
+        llm=FakeLLM(), store=store, discovery=discovery
+    )
     client = TestClient(app)
     try:
         created = client.post(
@@ -281,6 +287,16 @@ def test_storm_api_conversation_and_outline():
         )
         assert outline.status_code == 200
         assert outline.json()["sections"]
+
+        mindmap = client.post(
+            "/api/v1/storm/mindmap",
+            json={"session_id": created["session_id"]},
+        )
+        assert mindmap.status_code == 200
+        payload = mindmap.json()
+        assert payload["mind_map"]
+        assert payload["mind_map_graph"]["nodes"]
+        assert any(n["group"] == "perspective" for n in payload["mind_map_graph"]["nodes"])
     finally:
         app.dependency_overrides.clear()
 

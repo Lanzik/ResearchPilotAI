@@ -82,7 +82,7 @@ class ConversationSimulator(BaseAgent):
         topic = session.topic
         yield {
             "type": "status",
-            "message": f"Preparing expert interview for perspective: {perspective.label}",
+            "message": f"Curious Writer ↔ Subject Matter Expert — {perspective.label}",
         }
 
         papers: list[dict[str, Any]] = []
@@ -194,13 +194,14 @@ class ConversationSimulator(BaseAgent):
 
         paper_titles = "; ".join((p.get("title") or "")[:80] for p in papers[:5]) or "none retrieved"
         prompt = (
-            "You are a skeptical academic writer preparing an interview.\n"
+            "You are the Curious Writer in a Stanford STORM research interview.\n"
+            "Ask probing, skeptical questions — do not answer the research topic yourself.\n"
             f"Topic: {topic}\n"
             f"Perspective: {perspective.label}\n"
             f"Perspective focus: {perspective.description}\n"
-            f"Expert persona: {perspective.expert_persona}\n"
+            f"Subject Matter Expert persona: {perspective.expert_persona}\n"
             f"Available paper titles: {paper_titles}\n\n"
-            f"Generate exactly {max_turns} challenging research questions this expert should be asked.\n"
+            f"Generate exactly {max_turns} challenging research questions the Curious Writer should ask.\n"
             "Questions should probe evidence, assumptions, conflicts, and unknowns.\n"
             "Return ONLY valid JSON: {\"questions\": [\"...\"]}\n"
         )
@@ -231,12 +232,19 @@ class ConversationSimulator(BaseAgent):
 
         paper_context = build_paper_context(papers, max_papers=12) if papers else "No papers retrieved."
         history = "\n".join(
-            f"{t.role.upper()}: {t.content}" for t in prior_turns[-6:]
+            (
+                f"Curious Writer: {t.content}"
+                if t.role == "writer"
+                else f"Subject Matter Expert: {t.content}"
+            )
+            for t in prior_turns[-6:]
         )
         prompt = (
-            f"You are: {perspective.expert_persona}.\n"
+            f"You are the Subject Matter Expert for this interview.\n"
+            f"Expert identity: {perspective.expert_persona}.\n"
             f"Perspective: {perspective.label}\n"
             f"Research topic: {topic}\n\n"
+            "You are talking with the Curious Writer.\n"
             "RULES:\n"
             "- Answer ONLY using the provided paper evidence.\n"
             "- Never invent citations or paper titles.\n"
@@ -246,7 +254,7 @@ class ConversationSimulator(BaseAgent):
             "- Prefer recommending which papers/data should be retrieved next over guessing.\n\n"
             f"EVIDENCE:\n{paper_context}\n\n"
             f"RECENT TURNS:\n{history}\n\n"
-            f"WRITER QUESTION:\n{question}\n\n"
+            f"CURIOUS WRITER QUESTION:\n{question}\n\n"
             "Return ONLY valid JSON:\n"
             "{\n"
             '  "content": "expert answer",\n'

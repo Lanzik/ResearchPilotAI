@@ -101,6 +101,7 @@ class StormSession:
     knowledge_gaps: list[dict[str, Any]] = field(default_factory=list)
     research_roadmap: list[dict[str, Any]] = field(default_factory=list)
     mind_map: str = ""
+    mind_map_graph: dict[str, Any] = field(default_factory=dict)
     suggested_next_papers: list[dict[str, Any]] = field(default_factory=list)
     report_markdown: str = ""
     outline: StormOutline | None = None
@@ -117,6 +118,7 @@ class StormSession:
             "knowledge_gaps": list(self.knowledge_gaps),
             "research_roadmap": list(self.research_roadmap),
             "mind_map": self.mind_map,
+            "mind_map_graph": dict(self.mind_map_graph) if self.mind_map_graph else {"nodes": [], "edges": []},
             "suggested_next_papers": list(self.suggested_next_papers),
             "report_markdown": self.report_markdown,
             "outline": self.outline.to_dict() if self.outline else None,

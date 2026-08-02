@@ -99,6 +99,29 @@ class StormOutlineSectionSchema(BaseModel):
     children: list[StormOutlineSectionSchema] = Field(default_factory=list)
 
 
+class MindMapNodeSchema(BaseModel):
+    id: str
+    label: str
+    group: str = "default"
+    title: str = ""
+
+
+class MindMapEdgeSchema(BaseModel):
+    id: str = ""
+    source: str = Field(..., description="Source node id")
+    target: str = Field(..., description="Target node id")
+    label: str = ""
+
+
+class MindMapGraphSchema(BaseModel):
+    nodes: list[MindMapNodeSchema] = Field(default_factory=list)
+    edges: list[MindMapEdgeSchema] = Field(default_factory=list)
+
+
+class StormMindMapRequest(BaseModel):
+    session_id: str = Field(..., min_length=1)
+
+
 class StormOutlineSchema(BaseModel):
     id: str
     topic: str
@@ -128,6 +151,7 @@ class StormRunResponse(BaseModel):
     knowledge_gaps: list[KnowledgeGapSchema] = Field(default_factory=list)
     research_roadmap: list[ResearchTaskSchema] = Field(default_factory=list)
     mind_map: str = ""
+    mind_map_graph: MindMapGraphSchema | None = None
     suggested_next_papers: list[SuggestedPaperSchema] = Field(default_factory=list)
     report_markdown: str = ""
     outline: StormOutlineSchema | None = None
@@ -143,6 +167,7 @@ class StormSessionResponse(BaseModel):
     knowledge_gaps: list[KnowledgeGapSchema] = Field(default_factory=list)
     research_roadmap: list[ResearchTaskSchema] = Field(default_factory=list)
     mind_map: str = ""
+    mind_map_graph: MindMapGraphSchema | None = None
     suggested_next_papers: list[SuggestedPaperSchema] = Field(default_factory=list)
     report_markdown: str = ""
     outline: StormOutlineSchema | None = None

@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:8003';
+const API_BASE_URL = 'http://localhost:8004';
 const PAPERS_PER_PAGE = 5;
 
 const state = {
@@ -20,6 +20,8 @@ const state = {
     referencePapers: [],
     stormSession: null,
     stormStreaming: false,
+    stormActiveChatPerspectiveId: null,
+    stormPreferredTab: null,
 };
 
 const elements = {
@@ -1642,42 +1644,500 @@ function renderOutlineTree(sections, depth = 0) {
     `;
 }
 
-function bindStormTabs(root) {
-    if (!root) return;
-    const buttons = root.querySelectorAll('.storm-tab-btn');
-    const panels = root.querySelectorAll('.storm-panel');
-    buttons.forEach((button) => {
-        button.addEventListener('click', () => {
-            const tab = button.dataset.stormTab;
-            buttons.forEach((btn) => btn.classList.toggle('active', btn === button));
-            panels.forEach((panel) => panel.classList.toggle('active', panel.dataset.stormPanel === tab));
+let stormMindMapNetwork = null;
+
+const STORM_MINDMAP_GROUPS = {
+    topic: { color: '#4f46e5', label: 'Topic' },
+    perspective: { color: '#6366f1', label: 'Perspective' },
+    questions: { color: '#818cf8', label: 'Questions' },
+    findings: { color: '#10b981', label: 'Findings' },
+    unknowns: { color: '#f59e0b', label: 'Unknowns' },
+    question: { color: '#a5b4fc', label: 'Question' },
+    finding: { color: '#34d399', label: 'Finding' },
+    unknown: { color: '#fbbf24', label: 'Unknown' },
+    future: { color: '#0f172a', label: 'Future' },
+    gap: { color: '#ef4444', label: 'Gap' },
+};
+
+function buildStormMindMapGraphFromSession(session) {
+    const topic = session?.research_goal?.topic || session?.topic || 'Research topic';
+    const nodes = [{ id: 'topic', label: topic.slice(0, 48), group: 'topic', title: topic }];
+    const edges = [];
+    const discussions = session?.expert_discussions || [];
+    const perspectives = session?.perspectives || [];
+
+    const items = discussions.length
+        ? discussions.map((d) => ({
+            id: d.perspective_id,
+            label: d.perspective_label || 'Perspective',
+            discussion: d,
+        }))
+        : perspectives.map((p) => ({
+            id: p.id,
+            label: p.label || 'Perspective',
+            discussion: null,
+        }));
+
+    items.forEach((item, idx) => {
+        const pid = `perspective-${item.id || idx}`;
+        nodes.push({ id: pid, label: String(item.label).slice(0, 36), group: 'perspective', title: item.label });
+        edges.push({ id: `e-topic-${pid}`, source: 'topic', target: pid, label: 'perspective' });
+
+        const discussion = item.discussion || {};
+        const questions = (discussion.turns || []).filter((t) => t.role === 'writer').map((t) => t.content || '');
+        const findings = (discussion.turns || []).filter((t) => t.role === 'expert');
+        const unknowns = [];
+        findings.forEach((f) => unknowns.push(...(f.missing_evidence || [])));
+
+        const categories = [
+            ['questions', 'Questions', 'questions', 'question', questions.slice(0, 4)],
+            ['findings', 'Findings', 'findings', 'finding', findings.slice(0, 3).map((f) => `[${f.confidence || 'medium'}] ${f.content || ''}`)],
+            ['unknowns', 'Unknowns', 'unknowns', 'unknown', (unknowns.slice(0, 4).length ? unknowns.slice(0, 4) : (discussion.turns ? ['Evidence still insufficient'] : []))],
+        ];
+
+        categories.forEach(([key, label, group, leafGroup, values]) => {
+            if (!values.length) return;
+            const catId = `${pid}-${key}`;
+            nodes.push({ id: catId, label, group, title: `${item.label} · ${label}` });
+            edges.push({ id: `e-${pid}-${catId}`, source: pid, target: catId, label: '' });
+            values.forEach((value, leafIdx) => {
+                const leafId = `${catId}-${leafIdx}`;
+                nodes.push({ id: leafId, label: String(value).slice(0, 42), group: leafGroup, title: value });
+                edges.push({ id: `e-${catId}-${leafId}`, source: catId, target: leafId, label: '' });
+            });
         });
+    });
+
+    nodes.push({ id: 'future-research', label: 'Future Research', group: 'future', title: 'Prioritized knowledge gaps' });
+    edges.push({ id: 'e-topic-future', source: 'topic', target: 'future-research', label: 'next' });
+    (session?.knowledge_gaps || []).slice(0, 8).forEach((gap, gapIdx) => {
+        const text = gap.gap || '';
+        const importance = gap.importance || 'medium';
+        const gapId = `gap-${gapIdx}`;
+        nodes.push({
+            id: gapId,
+            label: `(${importance}) ${text}`.slice(0, 42),
+            group: 'gap',
+            title: `[${importance}] ${text}`,
+        });
+        edges.push({ id: `e-future-${gapId}`, source: 'future-research', target: gapId, label: importance });
+    });
+
+    return { nodes, edges };
+}
+
+function renderStormMindMapPanel(session) {
+    const graph = (session?.mind_map_graph?.nodes?.length)
+        ? session.mind_map_graph
+        : (session?.perspectives?.length || session?.expert_discussions?.length
+            ? buildStormMindMapGraphFromSession(session)
+            : null);
+
+    if (!graph?.nodes?.length) {
+        return `
+            <div class="storm-mindmap-wrap">
+                <div class="storm-mindmap-empty">
+                    <p class="font-medium text-slate-700 mb-1">No mind map yet</p>
+                    <p>Run STORM or generate a mind map from discovered perspectives and interviews.</p>
+                </div>
+            </div>
+        `;
+    }
+
+    const legend = Object.entries(STORM_MINDMAP_GROUPS)
+        .filter(([key]) => ['topic', 'perspective', 'question', 'finding', 'unknown', 'future', 'gap'].includes(key))
+        .map(([key, meta]) => `
+            <span class="storm-mindmap-legend-item">
+                <span class="storm-mindmap-swatch" style="background:${meta.color}"></span>${meta.label}
+            </span>
+        `).join('');
+
+    return `
+        <div class="storm-mindmap-wrap">
+            <div class="storm-mindmap-toolbar">
+                <div>
+                    <p class="text-sm font-semibold text-slate-900">Interactive research mind map</p>
+                    <p class="text-xs text-slate-500 mt-0.5">${graph.nodes.length} nodes · ${graph.edges.length} links · drag to explore</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="storm-mindmap-legend">${legend}</div>
+                    <button type="button" id="stormGenerateMindMapBtn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium">
+                        Refresh graph
+                    </button>
+                    <button type="button" id="stormFitMindMapBtn" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 text-xs font-medium">
+                        Fit view
+                    </button>
+                </div>
+            </div>
+            <div id="stormMindMapCanvas" class="storm-mindmap-canvas" data-has-graph="1"></div>
+            ${session?.mind_map ? `<details class="border-t border-slate-200"><summary class="cursor-pointer px-4 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50">Text outline</summary><pre class="text-xs bg-slate-900 text-slate-100 p-4 overflow-x-auto whitespace-pre-wrap leading-relaxed m-0">${escapeHtml(session.mind_map)}</pre></details>` : ''}
+        </div>
+    `;
+}
+
+function destroyStormMindMapNetwork() {
+    if (stormMindMapNetwork) {
+        stormMindMapNetwork.destroy();
+        stormMindMapNetwork = null;
+    }
+}
+
+function mountStormMindMapGraph(session) {
+    const canvas = document.getElementById('stormMindMapCanvas');
+    if (!canvas) return;
+    if (typeof vis === 'undefined') {
+        canvas.innerHTML = '<div class="storm-mindmap-empty">Graph library failed to load. Check network access to unpkg.com, then refresh.</div>';
+        return;
+    }
+
+    const graph = (session?.mind_map_graph?.nodes?.length)
+        ? session.mind_map_graph
+        : buildStormMindMapGraphFromSession(session || {});
+
+    if (!graph?.nodes?.length) return;
+
+    destroyStormMindMapNetwork();
+
+    const nodes = new vis.DataSet(graph.nodes.map((node) => {
+        const meta = STORM_MINDMAP_GROUPS[node.group] || { color: '#94a3b8' };
+        const isHub = ['topic', 'perspective', 'future', 'questions', 'findings', 'unknowns'].includes(node.group);
+        return {
+            id: node.id,
+            label: node.label,
+            title: node.title || node.label,
+            group: node.group,
+            shape: node.group === 'topic' ? 'hexagon' : (isHub ? 'box' : 'dot'),
+            color: {
+                background: meta.color,
+                border: meta.color,
+                highlight: { background: '#fff', border: meta.color },
+            },
+            font: {
+                color: isHub || node.group === 'topic' ? '#fff' : '#0f172a',
+                size: node.group === 'topic' ? 16 : 12,
+                face: 'Inter, system-ui, sans-serif',
+            },
+            borderWidth: 1,
+            size: node.group === 'topic' ? 28 : (isHub ? 20 : 12),
+            margin: 10,
+        };
+    }));
+
+    const edges = new vis.DataSet(graph.edges.map((edge) => ({
+        id: edge.id || `${edge.source}->${edge.target}`,
+        from: edge.source || edge.from,
+        to: edge.target || edge.to,
+        label: edge.label || '',
+        color: { color: '#cbd5e1', highlight: '#6366f1' },
+        font: { size: 9, color: '#94a3b8', strokeWidth: 0 },
+        arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+        smooth: { type: 'cubicBezier', forceDirection: 'horizontal', roundness: 0.45 },
+    })));
+
+    stormMindMapNetwork = new vis.Network(canvas, { nodes, edges }, {
+        interaction: {
+            hover: true,
+            tooltipDelay: 120,
+            navigationButtons: true,
+            keyboard: true,
+            zoomView: true,
+            dragNodes: true,
+        },
+        physics: false,
+        layout: {
+            hierarchical: {
+                enabled: true,
+                direction: 'LR',
+                sortMethod: 'directed',
+                levelSeparation: 180,
+                nodeSpacing: 120,
+                treeSpacing: 140,
+                blockShifting: true,
+                edgeMinimization: true,
+                parentCentralization: true,
+            },
+        },
+        nodes: {
+            shadow: { enabled: true, color: 'rgba(15,23,42,0.12)', size: 6, x: 0, y: 2 },
+        },
+        edges: {
+            width: 1.4,
+            selectionWidth: 2,
+        },
+    });
+
+    requestAnimationFrame(() => {
+        stormMindMapNetwork?.fit({ animation: { duration: 450, easingFunction: 'easeInOutQuad' } });
     });
 }
 
-function renderStormReport(data) {
-    if (!elements.stormOutput) return;
-    const goal = data.research_goal || {};
+function bindStormMindMapControls(session) {
+    document.getElementById('stormGenerateMindMapBtn')?.addEventListener('click', () => {
+        regenerateStormMindMap();
+    });
+    document.getElementById('stormFitMindMapBtn')?.addEventListener('click', () => {
+        stormMindMapNetwork?.fit({ animation: { duration: 350, easingFunction: 'easeInOutQuad' } });
+    });
+}
+
+async function regenerateStormMindMap() {
+    const session = state.stormSession;
+    if (!session?.session_id) {
+        // Local-only rebuild when no server session graph exists yet.
+        const graph = buildStormMindMapGraphFromSession(session || {});
+        state.stormSession = { ...(session || {}), mind_map_graph: graph };
+        state.stormPreferredTab = 'map';
+        renderStormReport(state.stormSession, { preferredTab: 'map' });
+        return;
+    }
+
+    setStormProgress('Generating mind map graph…');
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/storm/mindmap`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: session.session_id }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        state.stormSession = {
+            ...session,
+            mind_map: data.mind_map,
+            mind_map_graph: data.mind_map_graph,
+        };
+        setStormProgress('Mind map ready.');
+        state.stormPreferredTab = 'map';
+        renderStormReport(state.stormSession, { preferredTab: 'map' });
+    } catch (err) {
+        // Fall back to client-side graph so the UI still works offline.
+        const graph = buildStormMindMapGraphFromSession(session);
+        state.stormSession = { ...session, mind_map_graph: graph };
+        setStormProgress(err.message || 'Using local mind map graph.');
+        renderStormReport(state.stormSession, { preferredTab: 'map' });
+    }
+}
+
+function bindStormTabs(root, preferredTab = null) {
+    if (!root) return;
+    const buttons = [...root.querySelectorAll('.storm-tab-btn')];
+    const panels = [...root.querySelectorAll('.storm-panel')];
+    if (!buttons.length) return;
+
+    const activate = (tabId) => {
+        const exists = buttons.some((btn) => btn.dataset.stormTab === tabId);
+        const resolved = exists ? tabId : buttons[0].dataset.stormTab;
+        buttons.forEach((btn) => btn.classList.toggle('active', btn.dataset.stormTab === resolved));
+        panels.forEach((panel) => panel.classList.toggle('active', panel.dataset.stormPanel === resolved));
+        state.stormPreferredTab = resolved;
+        if (resolved === 'map') {
+            requestAnimationFrame(() => mountStormMindMapGraph(state.stormSession));
+        }
+    };
+
+    buttons.forEach((button) => {
+        button.addEventListener('click', () => activate(button.dataset.stormTab));
+    });
+
+    activate(preferredTab || state.stormPreferredTab || buttons[0].dataset.stormTab);
+}
+
+function stormRoleLabel(role) {
+    return role === 'writer' ? 'Curious Writer' : 'Subject Matter Expert';
+}
+
+function renderStormChatBubble(turn) {
+    const role = turn.role === 'writer' ? 'writer' : 'expert';
+    const chips = [];
+    if (role === 'expert' && turn.confidence) {
+        chips.push(`<span class="storm-chat-chip">Confidence: ${escapeHtml(turn.confidence)}</span>`);
+    }
+    if ((turn.citations || []).length) {
+        chips.push(`<span class="storm-chat-chip">Cited: ${escapeHtml((turn.citations || []).join('; '))}</span>`);
+    }
+    if ((turn.missing_evidence || []).length) {
+        chips.push(`<span class="storm-chat-chip warn">Missing: ${escapeHtml((turn.missing_evidence || []).join('; '))}</span>`);
+    }
+    return `
+        <div class="storm-chat-bubble-row ${role}">
+            <div class="storm-chat-bubble ${role}">
+                <div class="storm-chat-bubble-meta">
+                    <span class="storm-chat-bubble-name">${stormRoleLabel(role)}</span>
+                </div>
+                <div class="storm-chat-bubble-body">${escapeHtml(turn.content || '')}</div>
+                ${chips.length ? `<div class="storm-chat-meta-chips">${chips.join('')}</div>` : ''}
+            </div>
+        </div>
+    `;
+}
+
+function renderStormExpertChat(data, options = {}) {
     const perspectives = data.perspectives || [];
+    const discussions = data.expert_discussions || [];
+    const discussionByPerspective = Object.fromEntries(
+        discussions.map((d) => [d.perspective_id, d])
+    );
+
+    let activeId = options.activePerspectiveId
+        || state.stormActiveChatPerspectiveId
+        || discussions[0]?.perspective_id
+        || perspectives[0]?.id
+        || null;
+
+    if (activeId && !perspectives.some((p) => p.id === activeId) && !discussionByPerspective[activeId]) {
+        activeId = discussions[0]?.perspective_id || perspectives[0]?.id || null;
+    }
+    state.stormActiveChatPerspectiveId = activeId;
+
+    const activePerspective = perspectives.find((p) => p.id === activeId)
+        || {
+            id: activeId,
+            label: discussionByPerspective[activeId]?.perspective_label || 'Perspective',
+            expert_persona: discussionByPerspective[activeId]?.expert_persona || '',
+        };
+    const activeDiscussion = discussionByPerspective[activeId];
+    const turns = activeDiscussion?.turns || [];
+    const canInterview = Boolean(data.session_id && activeId && !state.stormStreaming);
+    const typing = Boolean(options.typingLabel);
+
+    const sidebar = perspectives.map((p) => {
+        const hasChat = Boolean(discussionByPerspective[p.id]?.turns?.length);
+        return `
+            <button type="button"
+                class="storm-chat-perspective-btn ${p.id === activeId ? 'active' : ''}"
+                data-storm-chat-perspective="${escapeHtml(p.id)}">
+                <span class="block truncate">${escapeHtml(p.label)}</span>
+                <span class="block text-[11px] font-normal mt-0.5 ${hasChat ? 'text-emerald-600' : 'text-slate-400'}">
+                    ${hasChat ? 'Conversation ready' : 'Not interviewed yet'}
+                </span>
+            </button>
+        `;
+    }).join('') || '<p class="text-xs text-slate-500 px-2 py-3">Discover perspectives first.</p>';
+
+    const transcript = turns.length
+        ? turns.map(renderStormChatBubble).join('')
+        : `<div class="storm-chat-empty">
+                <p class="font-medium text-slate-700 mb-1">No conversation yet</p>
+                <p>Run an interview so the Curious Writer can question the Subject Matter Expert on this perspective.</p>
+           </div>`;
+
+    return `
+        <div class="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            <span class="storm-chat-role-pill writer"><span class="storm-chat-role-dot"></span>Curious Writer</span>
+            <span class="text-slate-400">asks</span>
+            <span class="storm-chat-role-pill expert"><span class="storm-chat-role-dot"></span>Subject Matter Expert</span>
+            <span class="text-xs text-slate-400">— grounded in retrieved papers when available</span>
+        </div>
+        <div class="storm-chat-shell">
+            <aside class="storm-chat-sidebar">
+                <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-400 px-2 mb-2">Perspectives</p>
+                ${sidebar}
+            </aside>
+            <div class="storm-chat-main">
+                <div class="storm-chat-header">
+                    <div>
+                        <p class="text-sm font-semibold text-slate-900">${escapeHtml(activePerspective.label || 'Select a perspective')}</p>
+                        <p class="text-xs text-slate-500 mt-0.5">SME: ${escapeHtml(activePerspective.expert_persona || activeDiscussion?.expert_persona || 'Subject matter expert')}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="storm-chat-role-pill writer"><span class="storm-chat-role-dot"></span>CW</span>
+                        <span class="text-slate-300">vs</span>
+                        <span class="storm-chat-role-pill expert"><span class="storm-chat-role-dot"></span>SME</span>
+                    </div>
+                </div>
+                <div class="storm-chat-transcript" id="stormChatTranscript">
+                    ${transcript}
+                    ${typing ? `<div class="storm-chat-typing">${escapeHtml(options.typingLabel)}</div>` : ''}
+                </div>
+                <div class="storm-chat-footer">
+                    <p class="text-xs text-slate-500">
+                        ${turns.length ? `${Math.ceil(turns.length / 2)} exchange(s) · ${turns.length} messages` : 'Interview this perspective to start the chat.'}
+                    </p>
+                    <button type="button"
+                        id="stormInterviewBtn"
+                        class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                        data-perspective-id="${escapeHtml(activeId || '')}"
+                        ${canInterview ? '' : 'disabled'}>
+                        ${activeDiscussion?.turns?.length ? 'Re-run interview' : 'Start interview'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function bindStormExpertChat(root, data) {
+    if (!root) return;
+    root.querySelectorAll('[data-storm-chat-perspective]').forEach((button) => {
+        button.addEventListener('click', () => {
+            state.stormActiveChatPerspectiveId = button.dataset.stormChatPerspective;
+            state.stormPreferredTab = 'chat';
+            renderStormReport(state.stormSession || data, { preferredTab: 'chat' });
+        });
+    });
+    const interviewBtn = root.querySelector('#stormInterviewBtn');
+    interviewBtn?.addEventListener('click', () => {
+        const perspectiveId = interviewBtn.dataset.perspectiveId;
+        if (perspectiveId) runStormPerspectiveInterview(perspectiveId);
+    });
+    const transcript = root.querySelector('#stormChatTranscript');
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+}
+
+function ensureStormDiscussion(perspectiveId, meta = {}) {
+    if (!state.stormSession) state.stormSession = {};
+    if (!Array.isArray(state.stormSession.expert_discussions)) {
+        state.stormSession.expert_discussions = [];
+    }
+    let discussion = state.stormSession.expert_discussions.find((d) => d.perspective_id === perspectiveId);
+    if (!discussion) {
+        const perspective = (state.stormSession.perspectives || []).find((p) => p.id === perspectiveId);
+        discussion = {
+            perspective_id: perspectiveId,
+            perspective_label: meta.perspective_label || perspective?.label || 'Perspective',
+            expert_persona: meta.expert_persona || perspective?.expert_persona || '',
+            conversation_id: meta.conversation_id || '',
+            turns: [],
+            papers_used: [],
+        };
+        state.stormSession.expert_discussions.push(discussion);
+    }
+    return discussion;
+}
+
+function renderStormReport(data, options = {}) {
+    if (!elements.stormOutput) return;
+    state.stormSession = { ...(state.stormSession || {}), ...data };
+    const goal = data.research_goal || state.stormSession.research_goal || {};
+    const perspectives = data.perspectives || state.stormSession.perspectives || [];
     const gaps = data.knowledge_gaps || [];
     const roadmap = data.research_roadmap || [];
     const suggested = data.suggested_next_papers || [];
-    const discussions = data.expert_discussions || [];
-    const hasFullRun = discussions.length || gaps.length || roadmap.length || data.mind_map;
+    const discussions = data.expert_discussions || state.stormSession.expert_discussions || [];
+    const merged = {
+        ...state.stormSession,
+        ...data,
+        research_goal: goal,
+        perspectives,
+        expert_discussions: discussions,
+        knowledge_gaps: gaps,
+        research_roadmap: roadmap,
+        suggested_next_papers: suggested,
+    };
+    state.stormSession = merged;
+    const hasFullRun = discussions.length || gaps.length || roadmap.length || merged.mind_map;
+    const preferredTab = options.preferredTab || state.stormPreferredTab;
 
     const tabs = [
         { id: 'overview', label: 'Overview', show: true },
         { id: 'perspectives', label: `Perspectives (${perspectives.length})`, show: perspectives.length > 0 },
-        { id: 'interviews', label: `Interviews (${discussions.length})`, show: discussions.length > 0 },
+        { id: 'chat', label: `Expert Chat${discussions.length ? ` (${discussions.length})` : ''}`, show: perspectives.length > 0 },
         { id: 'gaps', label: `Gaps (${gaps.length})`, show: gaps.length > 0 },
         { id: 'roadmap', label: `Roadmap (${roadmap.length})`, show: roadmap.length > 0 },
-        { id: 'map', label: 'Mind map', show: Boolean(data.mind_map) },
+        { id: 'map', label: 'Mind map', show: Boolean(merged.mind_map || merged.mind_map_graph?.nodes?.length || perspectives.length) },
         { id: 'papers', label: `Next papers (${suggested.length})`, show: suggested.length > 0 },
-        { id: 'outline', label: 'Outline', show: Boolean(data.outline) },
-        { id: 'report', label: 'Markdown', show: Boolean(data.report_markdown) },
+        { id: 'outline', label: 'Outline', show: Boolean(merged.outline) },
+        { id: 'report', label: 'Markdown', show: Boolean(merged.report_markdown) },
     ].filter((tab) => tab.show);
-
-    const activeTab = tabs[0]?.id || 'overview';
 
     const assumptions = (goal.assumptions || []).map((item) => `<li>${escapeHtml(item)}</li>`).join('')
         || '<li class="text-slate-500">None listed</li>';
@@ -1693,35 +2153,18 @@ function renderStormReport(data) {
             <p class="text-sm text-slate-600">${escapeHtml(p.description)}</p>
             <div class="mt-3 pt-3 border-t border-slate-100 space-y-1">
                 <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Why it matters:</span> ${escapeHtml(p.why_it_matters || '—')}</p>
-                <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Expert:</span> ${escapeHtml(p.expert_persona || '—')}</p>
+                <p class="text-xs text-slate-500"><span class="font-medium text-slate-700">Subject Matter Expert:</span> ${escapeHtml(p.expert_persona || '—')}</p>
             </div>
+            <button type="button" class="mt-3 text-xs font-medium text-indigo-600 hover:text-indigo-700" data-open-storm-chat="${escapeHtml(p.id)}">
+                Open Expert Chat →
+            </button>
         </article>
     `).join('') || '<p class="text-sm text-slate-500">No perspectives yet.</p>';
 
-    const discussionHtml = discussions.map((d, idx) => {
-        const turns = (d.turns || []).map((t) => `
-            <div class="rounded-lg px-3 py-2 ${t.role === 'writer' ? 'storm-turn-writer' : 'storm-turn-expert'}">
-                <p class="text-[11px] font-semibold uppercase tracking-wide ${t.role === 'writer' ? 'text-indigo-600' : 'text-emerald-700'}">${escapeHtml(t.role)}</p>
-                <p class="text-sm text-slate-700 mt-1">${escapeHtml(t.content)}</p>
-                ${t.role === 'expert' ? `
-                    <div class="mt-2 flex flex-wrap gap-2 text-xs">
-                        <span class="px-2 py-0.5 rounded-full bg-white/80 text-slate-600">Confidence: ${escapeHtml(t.confidence || 'medium')}</span>
-                        ${(t.citations || []).length ? `<span class="px-2 py-0.5 rounded-full bg-white/80 text-slate-600">Cited: ${escapeHtml((t.citations || []).join('; '))}</span>` : ''}
-                    </div>
-                    ${(t.missing_evidence || []).length ? `<p class="text-xs text-amber-700 mt-2">Missing evidence: ${escapeHtml((t.missing_evidence || []).join('; '))}</p>` : ''}
-                ` : ''}
-            </div>
-        `).join('');
-        return `
-            <details class="rounded-xl border border-slate-200 overflow-hidden" ${idx === 0 ? 'open' : ''}>
-                <summary class="cursor-pointer px-4 py-3 bg-slate-50 hover:bg-slate-100 font-medium text-slate-900">
-                    ${escapeHtml(d.perspective_label || 'Perspective')}
-                    <span class="ml-2 text-xs font-normal text-slate-500">${escapeHtml(d.expert_persona || '')}</span>
-                </summary>
-                <div class="p-4 space-y-2">${turns}</div>
-            </details>
-        `;
-    }).join('') || '<p class="text-sm text-slate-500">Run full STORM to generate interviews.</p>';
+    const chatHtml = renderStormExpertChat(merged, {
+        activePerspectiveId: state.stormActiveChatPerspectiveId,
+        typingLabel: options.typingLabel || null,
+    });
 
     const gapsHtml = gaps.map((g) => `
         <li class="rounded-xl border border-slate-200 p-3 flex gap-3">
@@ -1765,11 +2208,11 @@ function renderStormReport(data) {
             <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 class="font-semibold text-slate-900">Research dossier</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Session ${escapeHtml(data.session_id || '—')}${hasFullRun ? '' : ' · perspectives preview'}</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Session ${escapeHtml(merged.session_id || '—')}${hasFullRun ? '' : ' · perspectives preview'}</p>
                 </div>
                 <div class="flex flex-wrap gap-2 text-xs">
                     <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${perspectives.length} perspectives</span>
-                    <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${discussions.length} interviews</span>
+                    <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700">${discussions.length} chats</span>
                     <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">${gaps.length} gaps</span>
                 </div>
             </div>
@@ -1777,7 +2220,7 @@ function renderStormReport(data) {
             <div class="px-4 pt-3 overflow-x-auto">
                 <div class="flex gap-2 min-w-max pb-1">
                     ${tabs.map((tab) => `
-                        <button type="button" class="storm-tab-btn px-3 py-1.5 rounded-lg border border-transparent text-sm font-medium text-slate-600 hover:bg-slate-50 ${tab.id === activeTab ? 'active' : ''}" data-storm-tab="${tab.id}">
+                        <button type="button" class="storm-tab-btn px-3 py-1.5 rounded-lg border border-transparent text-sm font-medium text-slate-600 hover:bg-slate-50" data-storm-tab="${tab.id}">
                             ${escapeHtml(tab.label)}
                         </button>
                     `).join('')}
@@ -1785,7 +2228,7 @@ function renderStormReport(data) {
             </div>
 
             <div class="p-5">
-                <div class="storm-panel ${activeTab === 'overview' ? 'active' : ''}" data-storm-panel="overview">
+                <div class="storm-panel" data-storm-panel="overview">
                     <div class="grid lg:grid-cols-2 gap-4">
                         <div class="rounded-xl border border-slate-200 p-4">
                             <h4 class="text-sm font-semibold text-slate-900 mb-3">Research goal</h4>
@@ -1809,42 +2252,54 @@ function renderStormReport(data) {
                     </div>
                 </div>
 
-                <div class="storm-panel ${activeTab === 'perspectives' ? 'active' : ''}" data-storm-panel="perspectives">
+                <div class="storm-panel" data-storm-panel="perspectives">
                     <div class="grid gap-3 md:grid-cols-2">${perspectiveHtml}</div>
                 </div>
 
-                <div class="storm-panel ${activeTab === 'interviews' ? 'active' : ''}" data-storm-panel="interviews">
-                    <div class="space-y-3">${discussionHtml}</div>
+                <div class="storm-panel" data-storm-panel="chat">
+                    ${chatHtml}
                 </div>
 
-                <div class="storm-panel ${activeTab === 'gaps' ? 'active' : ''}" data-storm-panel="gaps">
+                <div class="storm-panel" data-storm-panel="gaps">
                     <ul class="space-y-3">${gapsHtml}</ul>
                 </div>
 
-                <div class="storm-panel ${activeTab === 'roadmap' ? 'active' : ''}" data-storm-panel="roadmap">
+                <div class="storm-panel" data-storm-panel="roadmap">
                     <div class="space-y-3">${roadmapHtml}</div>
                 </div>
 
-                <div class="storm-panel ${activeTab === 'map' ? 'active' : ''}" data-storm-panel="map">
-                    <pre class="text-xs sm:text-sm bg-slate-900 text-slate-100 rounded-xl p-4 overflow-x-auto whitespace-pre-wrap leading-relaxed">${escapeHtml(data.mind_map || '')}</pre>
+                <div class="storm-panel" data-storm-panel="map">
+                    ${renderStormMindMapPanel(merged)}
                 </div>
 
-                <div class="storm-panel ${activeTab === 'papers' ? 'active' : ''}" data-storm-panel="papers">
+                <div class="storm-panel" data-storm-panel="papers">
                     <ul class="space-y-3">${suggestedHtml}</ul>
                 </div>
 
-                <div class="storm-panel ${activeTab === 'outline' ? 'active' : ''}" data-storm-panel="outline">
-                    ${renderOutlineTree(data.outline?.sections || [])}
+                <div class="storm-panel" data-storm-panel="outline">
+                    ${renderOutlineTree(merged.outline?.sections || [])}
                 </div>
 
-                <div class="storm-panel ${activeTab === 'report' ? 'active' : ''}" data-storm-panel="report">
-                    <pre class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl p-4 overflow-x-auto whitespace-pre-wrap max-h-[32rem] leading-relaxed">${escapeHtml(data.report_markdown || '')}</pre>
+                <div class="storm-panel" data-storm-panel="report">
+                    <pre class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl p-4 overflow-x-auto whitespace-pre-wrap max-h-[32rem] leading-relaxed">${escapeHtml(merged.report_markdown || '')}</pre>
                 </div>
             </div>
         </div>
     `;
 
-    bindStormTabs(elements.stormOutput);
+    bindStormTabs(elements.stormOutput, preferredTab);
+    bindStormExpertChat(elements.stormOutput, merged);
+    bindStormMindMapControls(merged);
+    if ((preferredTab || state.stormPreferredTab) === 'map') {
+        requestAnimationFrame(() => mountStormMindMapGraph(merged));
+    }
+    elements.stormOutput.querySelectorAll('[data-open-storm-chat]').forEach((button) => {
+        button.addEventListener('click', () => {
+            state.stormActiveChatPerspectiveId = button.dataset.openStormChat;
+            state.stormPreferredTab = 'chat';
+            renderStormReport(state.stormSession, { preferredTab: 'chat' });
+        });
+    });
 }
 
 async function consumeStormStream(response) {
@@ -1866,17 +2321,50 @@ async function consumeStormStream(response) {
                 const event = JSON.parse(line.slice(6));
                 if (event.type === 'phase' || event.type === 'status') {
                     setStormProgress(event.message || `Phase ${event.phase || ''}`);
+                    if (state.stormSession?.perspectives?.length) {
+                        renderStormReport(state.stormSession, {
+                            preferredTab: 'chat',
+                            typingLabel: event.message || 'Interview in progress…',
+                        });
+                    }
                 } else if (event.type === 'perspectives') {
-                    renderStormReport({
+                    state.stormSession = {
+                        ...(state.stormSession || {}),
                         session_id: event.session_id,
-                        research_goal: state.stormSession?.research_goal,
                         perspectives: event.perspectives,
-                    });
+                        expert_discussions: state.stormSession?.expert_discussions || [],
+                    };
+                    if (!state.stormActiveChatPerspectiveId && event.perspectives?.[0]?.id) {
+                        state.stormActiveChatPerspectiveId = event.perspectives[0].id;
+                    }
+                    renderStormReport(state.stormSession, { preferredTab: 'chat' });
                 } else if (event.type === 'research_goal') {
                     state.stormSession = {
                         ...(state.stormSession || {}),
                         session_id: event.session_id,
                         research_goal: event.research_goal,
+                    };
+                } else if (event.type === 'turn') {
+                    const perspectiveId = event.perspective_id || event.turn?.perspective_id;
+                    if (perspectiveId) {
+                        state.stormActiveChatPerspectiveId = perspectiveId;
+                        const discussion = ensureStormDiscussion(perspectiveId, {
+                            perspective_label: event.perspective_label,
+                        });
+                        discussion.turns = [...(discussion.turns || []), event.turn];
+                        const typing = event.role === 'writer'
+                            ? 'Subject Matter Expert is responding…'
+                            : 'Curious Writer is preparing the next question…';
+                        renderStormReport(state.stormSession, {
+                            preferredTab: 'chat',
+                            typingLabel: typing,
+                        });
+                    }
+                } else if (event.type === 'mind_map') {
+                    state.stormSession = {
+                        ...(state.stormSession || {}),
+                        mind_map: event.mind_map,
+                        mind_map_graph: event.mind_map_graph,
                     };
                 } else if (event.type === 'result') {
                     finalResult = event.output;
@@ -1893,6 +2381,93 @@ async function consumeStormStream(response) {
         }
     }
     return finalResult;
+}
+
+async function runStormPerspectiveInterview(perspectiveId) {
+    const session = state.stormSession;
+    if (!session?.session_id || !perspectiveId || state.stormStreaming) return;
+
+    const maxTurns = parseInt(elements.stormMaxTurns?.value, 10) || 4;
+    const maxPapers = parseInt(elements.stormMaxPapers?.value, 10);
+    const retrievePapers = Boolean(elements.stormRetrievePapers?.checked) && maxPapers > 0;
+
+    state.stormStreaming = true;
+    state.stormActiveChatPerspectiveId = perspectiveId;
+    state.stormPreferredTab = 'chat';
+    ensureStormDiscussion(perspectiveId).turns = [];
+    setStormProgress('Starting Curious Writer ↔ Subject Matter Expert interview…');
+    renderStormReport(state.stormSession, {
+        preferredTab: 'chat',
+        typingLabel: 'Curious Writer is preparing questions…',
+    });
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/storm/conversations/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                session_id: session.session_id,
+                perspective_id: perspectiveId,
+                max_turns: maxTurns,
+                max_papers: Number.isFinite(maxPapers) ? maxPapers : 6,
+            }),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let result = null;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split('\n\n');
+            buffer = parts.pop() || '';
+            for (const part of parts) {
+                const line = part.split('\n').find((l) => l.startsWith('data: '));
+                if (!line) continue;
+                const event = JSON.parse(line.slice(6));
+                if (event.type === 'status') {
+                    setStormProgress(event.message || 'Interviewing…');
+                    renderStormReport(state.stormSession, {
+                        preferredTab: 'chat',
+                        typingLabel: event.message || 'Interview in progress…',
+                    });
+                } else if (event.type === 'turn') {
+                    const discussion = ensureStormDiscussion(perspectiveId);
+                    discussion.turns = [...(discussion.turns || []), event.turn];
+                    renderStormReport(state.stormSession, {
+                        preferredTab: 'chat',
+                        typingLabel: event.role === 'writer'
+                            ? 'Subject Matter Expert is responding…'
+                            : 'Curious Writer is preparing the next question…',
+                    });
+                } else if (event.type === 'result') {
+                    result = event.output;
+                } else if (event.type === 'error') {
+                    throw new Error(event.message || 'Interview failed');
+                }
+            }
+        }
+
+        if (result) {
+            const discussion = ensureStormDiscussion(perspectiveId);
+            discussion.conversation_id = result.conversation_id;
+            discussion.turns = result.turns || discussion.turns;
+            discussion.papers_used = result.papers_used || [];
+        }
+        setStormProgress(retrievePapers
+            ? 'Interview complete — answers grounded in retrieved papers when available.'
+            : 'Interview complete.');
+        renderStormReport(state.stormSession, { preferredTab: 'chat' });
+    } catch (err) {
+        setStormProgress(err.message || 'Interview failed.');
+        renderStormReport(state.stormSession, { preferredTab: 'chat' });
+    } finally {
+        state.stormStreaming = false;
+        renderStormReport(state.stormSession, { preferredTab: 'chat' });
+    }
 }
 
 async function runStormPipeline() {
@@ -1928,7 +2503,8 @@ async function runStormPipeline() {
         if (!result) throw new Error('STORM stream ended without a result');
         state.stormSession = result;
         setStormProgress('STORM complete.');
-        renderStormReport(result);
+        state.stormPreferredTab = 'chat';
+        renderStormReport(result, { preferredTab: 'chat' });
     } catch (err) {
         showError(elements.stormOutput, err.message || String(err));
         setStormProgress('STORM failed.');
@@ -1954,9 +2530,10 @@ async function runStormPerspectivesOnly() {
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        state.stormSession = data;
-        setStormProgress('Perspectives ready. Run full STORM for interviews and roadmap.');
-        renderStormReport(data);
+        state.stormSession = { ...data, expert_discussions: [] };
+        state.stormActiveChatPerspectiveId = data.perspectives?.[0]?.id || null;
+        setStormProgress('Perspectives ready — open Expert Chat to interview one, or run full STORM.');
+        renderStormReport(state.stormSession, { preferredTab: 'chat' });
     } catch (err) {
         showError(elements.stormOutput, err.message || String(err));
         setStormProgress('Perspective discovery failed.');

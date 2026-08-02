@@ -1,20 +1,29 @@
-# ResearchPilot — Phase 4: STORM & Perspective-Guided Conversations
+# ResearchPilot — Phase 4 Complete: STORM Integration & UI/UX
 
-**Branch:** `feature/storm-perspectives`  
-**Worktree:** `ResearchPilot-storm-perspectives`
+**Branch:** `feature/storm-complete`  
+**Worktree:** `ResearchPilot-storm-complete`  
+**Base:** `feature/storm-perspectives` (Phase 4.1–4.3)
 
-Topic-first long-form research writing inspired by Stanford **STORM** (*Synthesis of Topic Outlines through Retrieval and Multi-perspective Question Asking*; Shao et al., NAACL 2024): discover perspectives, run perspective-guided expert conversations grounded in retrieved papers, curate an outline, then draft a cited article.
+Finish Phase 4 by integrating STORM pipeline elements end-to-end and completing the UI/UX: perspectives → conversations → dossier → outline → article drafting → export, as one polished studio flow.
 
-## What this phase does
+## Focus of this worktree
+
+| Area | Goal |
+|------|------|
+| **Integration** | Wire Phase 4.4 article generation into the STORM session (dossier refs → WritingAgent) |
+| **UI/UX** | Complete studio flow: clear stages, conversation viewer, outline/report, draft handoff |
+| **Polish** | Coherent navigation across Search / Writing / STORM; export Markdown |
+
+## Inherited Phase 4 capabilities
 
 | Step | Capability | Status |
 |------|------------|--------|
-| 1 | **Perspective discovery** — research goal analysis + diverse viewpoints (5–10) | Done |
-| 2 | **Perspective-guided conversations** — writer↔expert dialogues grounded in retrieved papers | Done |
-| 3 | **Information curation** — dossier with turns, gaps, roadmap, mind map, suggested retrievals | Done |
-| 4 | **STORM outline** — draft outline from prior, refine with conversation evidence | Done |
-| 5 | **Section writing with citations** — write the article section-by-section from the outline + refs | Planned (reuse Phase 3 WritingAgent) |
-| 6 | **Polish / export** — coherence pass and Markdown export | Partial (report Markdown available) |
+| 1 | Perspective discovery | Done (4.1) |
+| 2 | Perspective-guided conversations | Done (4.2) |
+| 3 | Information curation (gaps, roadmap, mind map) | Done (4.3b) |
+| 4 | STORM outline | Done (4.3) |
+| 5 | Section writing with citations from dossier | In progress (4.4) |
+| 6 | Polish / export + complete UI | In progress (4.5) |
 
 ## Phase overview
 
@@ -23,20 +32,8 @@ Topic-first long-form research writing inspired by Stanford **STORM** (*Synthesi
 | 1 | `feature/agentic-search` | Multi-round search + global post-search synthesis |
 | 2 | `feature/paper-rag` | Search → select papers → metadata → synthesis → chat |
 | 3 | `feature/writing-agent` | Author style + separate citations → outline → guided drafting |
-| 4 | `feature/storm-perspectives` (this) | STORM pre-writing + perspective-guided research → outline → article |
-
-Phase 4 builds on Phase 3 discovery, RAG, and drafting stores. It shifts from **author-style emulation** to **topic-centric multi-perspective research** before writing.
-
-## Relation to Stanford STORM
-
-[STORM](https://storm-project.stanford.edu/research/storm/) (Shao et al., 2024) focuses on the **pre-writing** stage:
-
-1. Discover diverse **perspectives** on a topic.
-2. Run **perspective-guided** simulated conversations (writer asking, expert answering from retrieved sources).
-3. Curate evidence into a hierarchical **outline**.
-4. Write a full-length article with citations.
-
-ResearchPilot adapts this to the academic stack already in-repo: OpenAlex / Semantic Scholar / arXiv retrieval, in-memory stores, SSE streaming, and local Ollama by default — not a fork of [stanford-oval/storm](https://github.com/stanford-oval/storm).
+| 4 | `feature/storm-perspectives` | STORM pre-writing + perspective-guided research |
+| 4 complete | `feature/storm-complete` (this) | Integrate elements + complete UI/UX |
 
 ## Documentation
 
@@ -44,7 +41,7 @@ ResearchPilot adapts this to the academic stack already in-repo: OpenAlex / Sema
 |-----|----------|----------|
 | [docs/PHASE_4_STORM.md](docs/PHASE_4_STORM.md) | Everyone | Phase 4 scope, architecture, milestones |
 | [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 baseline (inherited) |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Current UI (Phase 3 until Phase 4 UI ships) |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | STORM + Writing Studio |
 | [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints |
 | [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents and LLM flows |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | Worktrees and system layout |
@@ -63,18 +60,18 @@ ollama serve
 
 ```bash
 cd backend && uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8004
 ```
 
 ### 3. Frontend
 
 ```bash
-cd frontend && python3 -m http.server 3003
+cd frontend && python3 -m http.server 3004
 ```
 
-Open [http://localhost:3003](http://localhost:3003). API docs: [http://localhost:8003/docs](http://localhost:8003/docs).
+Open [http://localhost:3004](http://localhost:3004). API docs: [http://localhost:8004/docs](http://localhost:8004/docs).
 
-Use port **8003/3003** so Phases 1–3 can run in parallel (8000–8002 / 3000–3002).
+Use port **8004/3004** so Phase 4 perspectives (`8003/3003`) and Phases 1–3 can run in parallel.
 
 ## Tests
 
@@ -83,4 +80,4 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-Inherited Phase 3 suite plus `tests/test_storm.py` for perspectives, conversations, outline, and full STORM runs.
+Inherited Phase 3–4 suite plus `tests/test_storm.py`.

@@ -189,7 +189,8 @@ class StormResearchAgent(BaseAgent):
         yield {"type": "research_roadmap", "research_roadmap": roadmap}
 
         yield {"type": "phase", "phase": 6, "message": "Producing mind map and report…"}
-        mind_map = self._build_mind_map(session, expert_discussions, knowledge_gaps)
+        mind_map_graph = self._build_mind_map_graph(session, expert_discussions, knowledge_gaps)
+        mind_map = self._mind_map_graph_to_text(mind_map_graph, session.topic)
         suggested = self._suggest_next_papers(session, knowledge_gaps, expert_discussions)
         report = self._format_report(
             research_goal=research_goal,
@@ -201,6 +202,7 @@ class StormResearchAgent(BaseAgent):
             suggested=suggested,
         )
         session.mind_map = mind_map
+        session.mind_map_graph = mind_map_graph
         session.suggested_next_papers = suggested
         session.report_markdown = report
 
@@ -222,10 +224,16 @@ class StormResearchAgent(BaseAgent):
             "knowledge_gaps": knowledge_gaps,
             "research_roadmap": roadmap,
             "mind_map": mind_map,
+            "mind_map_graph": mind_map_graph,
             "suggested_next_papers": suggested,
             "report_markdown": report,
             "outline": outline_dict,
             "papers_retrieved": list(session.papers),
+        }
+        yield {
+            "type": "mind_map",
+            "mind_map": mind_map,
+            "mind_map_graph": mind_map_graph,
         }
         yield {
             "type": "result",
@@ -408,42 +416,203 @@ class StormResearchAgent(BaseAgent):
         return tasks
 
     @staticmethod
-    def _build_mind_map(
+    def _build_mind_map_graph(
         session: Any,
         expert_discussions: list[dict[str, Any]],
         knowledge_gaps: list[dict[str, Any]],
-    ) -> str:
-        lines = [session.topic]
-        for discussion in expert_discussions:
-            label = discussion.get("perspective_label") or "Perspective"
-            lines.append(f" ├── {label}")
-            questions = [
-                t["content"] for t in discussion.get("turns") or [] if t.get("role") == "writer"
-            ]
-            findings = [
-                t for t in discussion.get("turns") or [] if t.get("role") == "expert"
-            ]
-            unknowns = []
-            for t in findings:
-                unknowns.extend(t.get("missing_evidence") or [])
+    ) -> dict[str, Any]:
+        nodes: list[dict[str, Any]] = []
+        edges: list[dict[str, Any]] = []
+        topic = session.topic or "Research topic"
+        root_id = "topic"
+        nodes.append(
+            {
+                "id": root_id,
+                "label": _short(topic, 48),
+                "group": "topic",
+                "title": topic,
+            }
+        )
 
-            lines.append(" │     ├── Questions")
-            for q in questions[:4]:
-                lines.append(f" │     │     ├── { _short(q) }")
-            lines.append(" │     ├── Findings")
-            for f in findings[:3]:
-                conf = f.get("confidence") or "medium"
-                lines.append(f" │     │     ├── [{conf}] {_short(f.get('content', ''))}")
-            lines.append(" │     └── Unknowns")
-            for u in unknowns[:4] or ["Evidence still insufficient"]:
-                lines.append(f" │           ├── {_short(u)}")
+        # Prefer discussions; fall back to bare perspectives so the graph can still render.
+        perspective_items: list[dict[str, Any]] = []
+        if expert_discussions:
+            for discussion in expert_discussions:
+                perspective_items.append(
+                    {
+                        "id": discussion.get("perspective_id") or discussion.get("perspective_label"),
+                        "label": discussion.get("perspective_label") or "Perspective",
+                        "discussion": discussion,
+                    }
+                )
+        else:
+            for perspective in getattr(session, "perspectives", []) or []:
+                if isinstance(perspective, dict):
+                    perspective_items.append(
+                        {
+                            "id": perspective.get("id"),
+                            "label": perspective.get("label") or "Perspective",
+                            "discussion": None,
+                        }
+                    )
+                else:
+                    perspective_items.append(
+                        {
+                            "id": getattr(perspective, "id", None),
+                            "label": getattr(perspective, "label", None) or "Perspective",
+                            "discussion": None,
+                        }
+                    )
 
-        lines.append(" └── Future Research")
-        for gap in knowledge_gaps[:6]:
-            lines.append(
-                f"       ├── ({gap.get('importance', 'medium')}) {_short(gap.get('gap', ''))}"
+        for idx, item in enumerate(perspective_items):
+            pid = f"perspective-{item.get('id') or idx}"
+            label = item["label"]
+            nodes.append(
+                {
+                    "id": pid,
+                    "label": _short(label, 36),
+                    "group": "perspective",
+                    "title": label,
+                }
             )
+            edges.append({"id": f"e-{root_id}-{pid}", "source": root_id, "target": pid, "label": "perspective"})
+
+            discussion = item.get("discussion") or {}
+            questions = [
+                t.get("content", "") for t in (discussion.get("turns") or []) if t.get("role") == "writer"
+            ]
+            findings = [t for t in (discussion.get("turns") or []) if t.get("role") == "expert"]
+            unknowns: list[str] = []
+            for finding in findings:
+                unknowns.extend(finding.get("missing_evidence") or [])
+
+            for cat_key, cat_label, group, values in (
+                ("questions", "Questions", "questions", questions[:4]),
+                (
+                    "findings",
+                    "Findings",
+                    "findings",
+                    [
+                        f"[{f.get('confidence') or 'medium'}] {f.get('content', '')}"
+                        for f in findings[:3]
+                    ],
+                ),
+                ("unknowns", "Unknowns", "unknowns", (unknowns[:4] or (["Evidence still insufficient"] if discussion else []))),
+            ):
+                if not values:
+                    continue
+                cat_id = f"{pid}-{cat_key}"
+                nodes.append(
+                    {
+                        "id": cat_id,
+                        "label": cat_label,
+                        "group": group,
+                        "title": f"{label} · {cat_label}",
+                    }
+                )
+                edges.append({"id": f"e-{pid}-{cat_id}", "source": pid, "target": cat_id, "label": ""})
+                leaf_group = {
+                    "questions": "question",
+                    "findings": "finding",
+                    "unknowns": "unknown",
+                }[cat_key]
+                for leaf_idx, value in enumerate(values):
+                    leaf_id = f"{cat_id}-{leaf_idx}"
+                    nodes.append(
+                        {
+                            "id": leaf_id,
+                            "label": _short(value, 42),
+                            "group": leaf_group,
+                            "title": value,
+                        }
+                    )
+                    edges.append(
+                        {
+                            "id": f"e-{cat_id}-{leaf_id}",
+                            "source": cat_id,
+                            "target": leaf_id,
+                            "label": "",
+                        }
+                    )
+
+        future_id = "future-research"
+        nodes.append(
+            {
+                "id": future_id,
+                "label": "Future Research",
+                "group": "future",
+                "title": "Prioritized knowledge gaps and next studies",
+            }
+        )
+        edges.append({"id": f"e-{root_id}-{future_id}", "source": root_id, "target": future_id, "label": "next"})
+        for gap_idx, gap in enumerate(knowledge_gaps[:8]):
+            gap_id = f"gap-{gap_idx}"
+            text = gap.get("gap") or ""
+            importance = gap.get("importance") or "medium"
+            nodes.append(
+                {
+                    "id": gap_id,
+                    "label": _short(f"({importance}) {text}", 42),
+                    "group": "gap",
+                    "title": f"[{importance}] {text}",
+                }
+            )
+            edges.append({"id": f"e-{future_id}-{gap_id}", "source": future_id, "target": gap_id, "label": importance})
+
+        return {"nodes": nodes, "edges": edges}
+
+    @staticmethod
+    def _mind_map_graph_to_text(graph: dict[str, Any], topic: str) -> str:
+        nodes = {n["id"]: n for n in graph.get("nodes") or []}
+        children: dict[str, list[str]] = {}
+        for edge in graph.get("edges") or []:
+            children.setdefault(edge["source"], []).append(edge["target"])
+
+        lines: list[str] = [topic or nodes.get("topic", {}).get("title") or "Research topic"]
+
+        def walk(node_id: str, prefix: str, is_last: bool) -> None:
+            kids = children.get(node_id) or []
+            for idx, child_id in enumerate(kids):
+                child = nodes.get(child_id) or {"label": child_id}
+                last = idx == len(kids) - 1
+                branch = "└── " if last else "├── "
+                lines.append(f"{prefix}{branch}{child.get('label', child_id)}")
+                extension = "    " if last else "│   "
+                walk(child_id, prefix + extension, last)
+
+        walk("topic", "", True)
         return "\n".join(lines)
+
+    def build_mind_map_for_session(self, session_id: str) -> dict[str, Any]:
+        """Rebuild mind map text + graph from an existing session dossier."""
+        session = self.store.get(session_id)
+        if session is None:
+            raise ValueError(f"STORM session not found: {session_id}")
+
+        discussions = []
+        for conversation in session.conversations:
+            perspective = next((p for p in session.perspectives if p.id == conversation.perspective_id), None)
+            discussions.append(
+                {
+                    "perspective_id": conversation.perspective_id,
+                    "perspective_label": perspective.label if perspective else "Perspective",
+                    "expert_persona": perspective.expert_persona if perspective else "",
+                    "conversation_id": conversation.id,
+                    "turns": [t.to_dict() for t in conversation.turns],
+                    "papers_used": list(conversation.papers),
+                }
+            )
+
+        graph = self._build_mind_map_graph(session, discussions, session.knowledge_gaps or [])
+        text = self._mind_map_graph_to_text(graph, session.topic)
+        session.mind_map_graph = graph
+        session.mind_map = text
+        self.store.save(session)
+        return {
+            "session_id": session.id,
+            "mind_map": text,
+            "mind_map_graph": graph,
+        }
 
     @staticmethod
     def _suggest_next_papers(
@@ -538,13 +707,22 @@ class StormResearchAgent(BaseAgent):
 
         lines.append("# Expert Discussions")
         lines.append("")
+        lines.append(
+            "Simulated dialogues between the **Curious Writer** and a "
+            "**Subject Matter Expert** for each perspective."
+        )
+        lines.append("")
         for discussion in expert_discussions:
             lines.append(f"## {discussion.get('perspective_label', '')}")
-            lines.append(f"*Persona:* {discussion.get('expert_persona', '')}")
+            lines.append(f"*Subject Matter Expert:* {discussion.get('expert_persona', '')}")
             lines.append("")
             for turn in discussion.get("turns") or []:
-                role = (turn.get("role") or "").upper()
-                lines.append(f"**{role}:** {turn.get('content', '')}")
+                role_label = (
+                    "Curious Writer"
+                    if turn.get("role") == "writer"
+                    else "Subject Matter Expert"
+                )
+                lines.append(f"**{role_label}:** {turn.get('content', '')}")
                 if turn.get("citations"):
                     lines.append(f"- Citations (from retrieved evidence only): {', '.join(turn['citations'])}")
                 if turn.get("missing_evidence"):

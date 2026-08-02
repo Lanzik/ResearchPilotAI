@@ -1,6 +1,6 @@
 # API Reference
 
-Base URL: `http://localhost:8003` (Phase 4 storm-perspectives worktree; Phase 3 uses `8002`, Phase 2 `8001`, Phase 1 `8000`)
+Base URL: `http://localhost:8004` (Phase 4 complete / storm-complete worktree; perspectives uses `8003`, Phase 3 `8002`, Phase 2 `8001`, Phase 1 `8000`)
 
 Interactive docs: `/docs` (OpenAPI)
 
@@ -387,13 +387,25 @@ Full 6-phase STORM pipeline: goal → perspectives → interviews → gaps → r
 | `retrieve_papers` | bool | true | Ground experts in discovery results |
 | `build_outline` | bool | true | Also synthesize outline |
 
-**Response includes:** `research_goal`, `perspectives`, `expert_discussions`, `knowledge_gaps`, `research_roadmap`, `mind_map`, `suggested_next_papers`, `report_markdown`, `outline`, `papers_retrieved`.
+**Response includes:** `research_goal`, `perspectives`, `expert_discussions`, `knowledge_gaps`, `research_roadmap`, `mind_map`, `mind_map_graph`, `suggested_next_papers`, `report_markdown`, `outline`, `papers_retrieved`.
+
+`mind_map_graph` is a node/edge graph for interactive UI (`nodes[{id,label,group,title}]`, `edges[{id,source,target,label}]`).
 
 Report Markdown sections: Research Goal, Perspectives, Expert Discussions, Knowledge Gaps, Research Roadmap, Mind Map, Suggested Next Papers.
 
 ### `POST /api/v1/storm/run/stream`
 
-Streaming full pipeline. SSE events: `phase`, `status`, `research_goal`, `perspectives`, `turn`, `papers`, `knowledge_gaps`, `research_roadmap`, `outline`, `result`, `error`.
+Streaming full pipeline. SSE events: `phase`, `status`, `research_goal`, `perspectives`, `turn`, `papers`, `knowledge_gaps`, `research_roadmap`, `mind_map`, `outline`, `result`, `error`.
+
+### `POST /api/v1/storm/mindmap`
+
+Rebuild an interactive mind-map graph from an existing session dossier (perspectives, interviews, gaps).
+
+```json
+{ "session_id": "..." }
+```
+
+**Response:** `{ "session_id", "mind_map", "mind_map_graph" }`
 
 ### `GET /api/v1/storm/sessions/{session_id}`
 

@@ -2,7 +2,7 @@
 
 ResearchPilot helps you explore academic literature and plan research with a local LLM. Phase 4 adds a **STORM Research Studio**: clarify the research goal, discover multiple perspectives, run grounded expert interviews, surface knowledge gaps, and produce a prioritized roadmap — without jumping to a final answer.
 
-**Ports for this worktree (Phase 4):** backend `8003`, frontend `3003`. Phase 3 Writing Studio remains available in the same UI.
+**Ports for this worktree (Phase 4 complete):** backend `8004`, frontend `3004`. Phase 3 Writing Studio remains available in the same UI.
 
 ## Quick start
 
@@ -18,19 +18,19 @@ ollama serve
 ```bash
 cd backend
 uv sync
-uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
+uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8004
 ```
 
 ### 3. Open the UI
 
 ```bash
 cd frontend
-python3 -m http.server 3003
+python3 -m http.server 3004
 ```
 
-Open [http://localhost:3003](http://localhost:3003).
+Open [http://localhost:3004](http://localhost:3004).
 
-API docs: [http://localhost:8003/docs](http://localhost:8003/docs)
+API docs: [http://localhost:8004/docs](http://localhost:8004/docs)
 
 ## STORM workflow
 

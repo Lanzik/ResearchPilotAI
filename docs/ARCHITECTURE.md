@@ -69,13 +69,14 @@ ResearchPilot-paper-rag/          # worktree: feature/paper-rag
 | `ResearchPilot-paper-rag` | `feature/paper-rag` | Phase 2: collections + RAG + orchestrator |
 | `ResearchPilot-writing-agent` | `feature/writing-agent` | Phase 3: author corpus, blueprints, guided writing |
 | `ResearchPilot-storm-perspectives` | `feature/storm-perspectives` | Phase 4: STORM + perspective-guided conversations |
+| `ResearchPilot-storm-complete` | `feature/storm-complete` | Phase 4 complete: integration + UI/UX |
 | `ResearchPilot-paper-discovery` | `feature/paper-discovery` | Broader discovery prototype |
 
-Create the storm-perspectives worktree:
+Create the storm-complete worktree:
 
 ```bash
-cd /path/to/ResearchPilotAI/ResearchPilot-writing-agent
-git worktree add ../ResearchPilot-storm-perspectives -b feature/storm-perspectives feature/writing-agent
+cd /path/to/ResearchPilotAI/ResearchPilot-storm-perspectives
+git worktree add ../ResearchPilot-storm-complete -b feature/storm-complete feature/storm-perspectives
 ```
 
 ## Data flow — search
