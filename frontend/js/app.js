@@ -66,6 +66,8 @@ const elements = {
     sidebarCollectionCheckboxes: document.querySelectorAll('.sidebar-collection-cb'),
     workspaceShell: document.getElementById('workspaceShell'),
     sidebarCollapseBtn: document.getElementById('sidebarCollapseBtn'),
+    rightSidebarCollapseBtn: document.getElementById('rightSidebarCollapseBtn'),
+    paperSearchLayout: document.querySelector('.paper-search-layout'),
     workspacePanels: document.querySelectorAll('.workspace-panel'),
     searchProgressContainer: document.getElementById('searchProgressContainer'),
     papersListContainer: document.getElementById('papersListContainer'),
@@ -264,6 +266,7 @@ function renderAuthorSearchResults() {
     if (!elements.authorSearchResults) return;
     if (!state.authorSearchResults.length) {
         elements.authorSearchResults.innerHTML = '';
+        syncRightSidebarIconStates();
         return;
     }
     elements.authorSearchResults.innerHTML = `
@@ -285,6 +288,7 @@ function renderAuthorSearchResults() {
             </div>
         </div>
     `;
+    syncRightSidebarIconStates();
 }
 
 async function loadAuthorCorpus(authorId, authorName) {
@@ -316,10 +320,12 @@ function renderAuthorCorpus(isLoading = false) {
     if (!elements.authorCorpusResults) return;
     if (isLoading) {
         elements.authorCorpusResults.innerHTML = '<p class="text-sm text-indigo-600">Loading author corpus…</p>';
+        syncRightSidebarIconStates();
         return;
     }
     if (!state.selectedAuthor || !state.authorCorpusPapers.length) {
         elements.authorCorpusResults.innerHTML = '';
+        syncRightSidebarIconStates();
         return;
     }
     elements.authorCorpusResults.innerHTML = `
@@ -349,6 +355,7 @@ function renderAuthorCorpus(isLoading = false) {
             </div>
         </div>
     `;
+    syncRightSidebarIconStates();
 }
 
 function updateStyleBlueprintVisibility() {
@@ -367,12 +374,14 @@ function updateStyleBlueprintVisibility() {
                 </div>
             `;
         }
+        syncRightSidebarIconStates();
         return;
     }
 
     if (elements.blueprintAuthorInput && state.selectedAuthor?.display_name) {
         elements.blueprintAuthorInput.value = state.selectedAuthor.display_name;
     }
+    syncRightSidebarIconStates();
 }
 
 function updateBlueprintCorpusSummary() {
@@ -421,7 +430,7 @@ function mergeReferencePapers(papers = []) {
 function addSelectedSearchToReferences() {
     const selected = getSelectedPapers();
     if (!selected.length) {
-        renderReferenceSetSummary('Select papers from search results first.');
+        showWorkspacePanel('feature-discovery', { scrollTarget: 'searchResultsSection' });
         return;
     }
     mergeReferencePapers(selected);
@@ -432,7 +441,12 @@ function addSelectedCorpusToReferences() {
         state.selectedCorpusPaperIds.has(paper.paper_id)
     );
     if (!selected.length) {
-        renderReferenceSetSummary('Select papers from an author corpus first.');
+        const authorSearchCb = document.querySelector('.sidebar-aside-cb[data-aside-target="aside-author-search"]');
+        if (authorSearchCb && !authorSearchCb.checked) {
+            authorSearchCb.checked = true;
+            applyAsideSectionVisibility();
+        }
+        showWorkspacePanel('feature-discovery', { scrollTarget: 'authorCorpusSidebar' });
         return;
     }
     mergeReferencePapers(selected);
@@ -840,9 +854,12 @@ function isCollectionBlockEnabled(blockId) {
 }
 
 function applyAsideSectionVisibility() {
+    let anyChecked = false;
+
     elements.sidebarAsideCheckboxes.forEach((checkbox) => {
         const sectionId = checkbox.dataset.asideTarget;
         const section = document.getElementById(sectionId);
+        if (checkbox.checked) anyChecked = true;
         if (!section) return;
 
         if (sectionId === 'styleBlueprintSection') {
@@ -852,6 +869,18 @@ function applyAsideSectionVisibility() {
 
         section.classList.toggle('aside-user-hidden', !checkbox.checked);
     });
+
+    const layout = elements.paperSearchLayout || document.querySelector('.paper-search-layout');
+    const rightSidebar = document.getElementById('authorCorpusSidebar');
+    if (layout) {
+        layout.classList.toggle('right-sidebar-hidden', !anyChecked);
+    }
+    if (rightSidebar) {
+        rightSidebar.classList.toggle('aside-user-hidden', !anyChecked);
+        rightSidebar.setAttribute('aria-hidden', anyChecked ? 'false' : 'true');
+    }
+
+    syncRightSidebarIconStates();
 }
 
 function applyCollectionSectionVisibility() {
@@ -943,6 +972,63 @@ function setSidebarCollapsed(collapsed) {
     }
 }
 
+function setRightSidebarCollapsed(collapsed) {
+    const layout = elements.paperSearchLayout || document.querySelector('.paper-search-layout');
+    if (!layout) return;
+    layout.classList.toggle('right-sidebar-collapsed', collapsed);
+    if (elements.rightSidebarCollapseBtn) {
+        elements.rightSidebarCollapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        elements.rightSidebarCollapseBtn.title = collapsed ? 'Expand right sidebar' : 'Collapse right sidebar';
+    }
+    syncRightSidebarIconStates();
+    try {
+        localStorage.setItem('rp-right-sidebar-collapsed', collapsed ? '1' : '0');
+    } catch (_) {
+        /* ignore storage errors */
+    }
+}
+
+function isRightSidebarSectionVisible(sectionId) {
+    if (!isAsideSectionEnabled(sectionId)) return false;
+
+    const section = document.getElementById(sectionId);
+    if (!section) return false;
+    if (section.classList.contains('aside-user-hidden')) return false;
+    if (section.classList.contains('hidden')) return false;
+    if (section.hasAttribute('hidden')) return false;
+
+    // Empty result slots are visually hidden via :empty
+    if (section.classList.contains('author-corpus-float-slot') && section.childElementCount === 0) {
+        return false;
+    }
+
+    return true;
+}
+
+function syncRightSidebarIconStates() {
+    document.querySelectorAll('.right-sidebar-icon-btn').forEach((btn) => {
+        const sectionId = btn.dataset.rightSection;
+        const visible = isRightSidebarSectionVisible(sectionId);
+        btn.classList.toggle('active', visible);
+        btn.classList.toggle('right-sidebar-icon-hidden', !visible);
+        btn.hidden = !visible;
+        btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    });
+}
+
+function setBulkCheckboxes(group, checked) {
+    const selector = group === 'aside' ? '.sidebar-aside-cb' : '.sidebar-collection-cb';
+    document.querySelectorAll(selector).forEach((checkbox) => {
+        checkbox.checked = checked;
+    });
+    if (group === 'aside') {
+        applyAsideSectionVisibility();
+        syncRightSidebarIconStates();
+    } else {
+        applyCollectionSectionVisibility();
+    }
+}
+
 function bindSidebarUX() {
     elements.sidebarNavButtons.forEach((button) => {
         button.addEventListener('click', () => {
@@ -955,6 +1041,7 @@ function bindSidebarUX() {
     elements.sidebarAsideCheckboxes.forEach((checkbox) => {
         checkbox.addEventListener('change', () => {
             applyAsideSectionVisibility();
+            syncRightSidebarIconStates();
         });
     });
 
@@ -967,6 +1054,37 @@ function bindSidebarUX() {
     elements.sidebarCollapseBtn?.addEventListener('click', () => {
         const collapsed = !elements.workspaceShell?.classList.contains('sidebar-collapsed');
         setSidebarCollapsed(collapsed);
+    });
+
+    elements.rightSidebarCollapseBtn?.addEventListener('click', () => {
+        const layout = elements.paperSearchLayout || document.querySelector('.paper-search-layout');
+        const collapsed = !layout?.classList.contains('right-sidebar-collapsed');
+        setRightSidebarCollapsed(collapsed);
+    });
+
+    document.querySelectorAll('.sidebar-bulk-btn').forEach((button) => {
+        button.addEventListener('click', () => {
+            const group = button.dataset.bulkGroup;
+            const action = button.dataset.bulkAction;
+            if (!group || !action) return;
+            setBulkCheckboxes(group, action === 'check');
+        });
+    });
+
+    document.querySelectorAll('.right-sidebar-icon-btn').forEach((button) => {
+        button.addEventListener('click', () => {
+            const sectionId = button.dataset.rightSection;
+            const checkbox = document.querySelector(`.sidebar-aside-cb[data-aside-target="${sectionId}"]`);
+            setRightSidebarCollapsed(false);
+            if (checkbox && !checkbox.checked) {
+                checkbox.checked = true;
+                applyAsideSectionVisibility();
+                syncRightSidebarIconStates();
+            }
+            if (sectionId) {
+                scrollToTarget(sectionId);
+            }
+        });
     });
 
     // Collapsed checkbox rows still toggle via the icon/label click.
@@ -984,8 +1102,10 @@ function bindSidebarUX() {
 
     try {
         setSidebarCollapsed(localStorage.getItem('rp-sidebar-collapsed') === '1');
+        setRightSidebarCollapsed(localStorage.getItem('rp-right-sidebar-collapsed') === '1');
     } catch (_) {
         setSidebarCollapsed(false);
+        setRightSidebarCollapsed(false);
     }
 }
 
@@ -2809,4 +2929,5 @@ bindSelectionControls();
 bindSidebarUX();
 applyAsideSectionVisibility();
 applyCollectionSectionVisibility();
+syncRightSidebarIconStates();
 showWorkspacePanel('feature-discovery');
