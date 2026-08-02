@@ -41,6 +41,7 @@ const elements = {
     blueprintAuthorInput: document.getElementById('blueprintAuthorInput'),
     blueprintBtn: document.getElementById('blueprintBtn'),
     blueprintCorpusSummary: document.getElementById('blueprintCorpusSummary'),
+    styleBlueprintSection: document.getElementById('styleBlueprintSection'),
     referenceSetSummary: document.getElementById('referenceSetSummary'),
     addSearchRefsBtn: document.getElementById('addSearchRefsBtn'),
     addCorpusRefsBtn: document.getElementById('addCorpusRefsBtn'),
@@ -223,6 +224,12 @@ async function searchAuthorPapers(authorName) {
         elements.blueprintAuthorInput.value = author;
     }
 
+    const discoveryPanel = document.getElementById('feature-discovery');
+    if (!discoveryPanel || discoveryPanel.classList.contains('hidden')) {
+        showWorkspacePanel('feature-discovery');
+    }
+    scrollToAuthorCorpus();
+
     setLoading(elements.authorSearchBtn, true, 'Searching…');
     state.selectedAuthor = null;
     state.authorCorpusPapers = [];
@@ -256,23 +263,19 @@ function renderAuthorSearchResults() {
         return;
     }
     elements.authorSearchResults.innerHTML = `
-        <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
-            <p class="text-sm font-medium text-slate-800 mb-3">Choose the matching author</p>
+        <div class="p-3">
+            <p class="text-xs font-medium text-slate-800 mb-2">Choose the matching author</p>
             <div class="space-y-2">
                 ${state.authorSearchResults.map(author => `
                     <button
                         type="button"
-                        class="author-result-btn w-full text-left rounded-lg border border-slate-200 bg-white p-3 hover:border-indigo-300 hover:bg-indigo-50 transition"
+                        class="author-result-btn w-full text-left rounded-lg border border-slate-200 bg-slate-50 p-2.5 hover:border-indigo-300 hover:bg-indigo-50 transition"
                         data-author-id="${escapeHtml(author.author_id)}"
                         data-author-name="${escapeHtml(author.display_name)}"
                     >
-                        <div class="flex items-center justify-between gap-3">
-                            <div>
-                                <p class="text-sm font-semibold text-slate-900">${escapeHtml(author.display_name)}</p>
-                                <p class="text-xs text-slate-500">${escapeHtml(author.institution || 'Institution unavailable')} · ${formatSourceName(author.source)} · ${author.paper_count || 0} papers</p>
-                            </div>
-                            <span class="text-xs text-indigo-600 font-medium">Load corpus</span>
-                        </div>
+                        <p class="text-sm font-semibold text-slate-900">${escapeHtml(author.display_name)}</p>
+                        <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(author.institution || 'Institution unavailable')} · ${formatSourceName(author.source)} · ${author.paper_count || 0} papers</p>
+                        <span class="inline-block mt-1.5 text-xs text-indigo-600 font-medium">Load corpus</span>
                     </button>
                 `).join('')}
             </div>
@@ -302,6 +305,7 @@ async function loadAuthorCorpus(authorId, authorName) {
     }
     renderAuthorCorpus();
     updateBlueprintCorpusSummary();
+    scrollToAuthorCorpus();
 }
 
 function renderAuthorCorpus(isLoading = false) {
@@ -315,27 +319,26 @@ function renderAuthorCorpus(isLoading = false) {
         return;
     }
     elements.authorCorpusResults.innerHTML = `
-        <div class="rounded-xl border border-slate-200 p-4">
-            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
-                <div>
-                    <p class="text-sm font-semibold text-slate-900">${escapeHtml(state.selectedAuthor.display_name)}</p>
-                    <p class="text-xs text-slate-500">${state.authorCorpusPapers.length} papers loaded · select papers for style learning</p>
+        <div class="p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="min-w-0">
+                    <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(state.selectedAuthor.display_name)}</p>
+                    <p class="text-xs text-slate-500">${state.authorCorpusPapers.length} papers · select for style</p>
                 </div>
-                <button type="button" id="selectTopCorpusBtn" class="text-sm text-indigo-600 hover:text-indigo-700">Select top 8</button>
+                <button type="button" id="selectTopCorpusBtn" class="text-xs text-indigo-600 hover:text-indigo-700 whitespace-nowrap">Select top 8</button>
             </div>
-            <div class="space-y-2 max-h-96 overflow-y-auto">
+            <div class="space-y-2 max-h-[22rem] overflow-y-auto pr-0.5">
                 ${state.authorCorpusPapers.map(paper => `
-                    <label class="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                    <label class="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                         <input
                             type="checkbox"
-                            class="corpus-paper-checkbox mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            class="corpus-paper-checkbox mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                             data-paper-id="${escapeHtml(paper.paper_id)}"
                             ${state.selectedCorpusPaperIds.has(paper.paper_id) ? 'checked' : ''}
                         >
                         <div class="min-w-0">
-                            <p class="text-sm font-medium text-slate-900">${escapeHtml(paper.title)}</p>
-                            <p class="text-xs text-slate-500">${paper.year || 'Unknown year'} · ${paper.citation_count || 0} citations</p>
-                            <p class="text-xs text-slate-500 mt-1">${escapeHtml(truncate(paper.abstract || '', 180))}</p>
+                            <p class="text-xs font-medium text-slate-900 leading-snug">${escapeHtml(paper.title)}</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">${paper.year || 'Unknown year'} · ${paper.citation_count || 0} citations</p>
                         </div>
                     </label>
                 `).join('')}
@@ -344,17 +347,41 @@ function renderAuthorCorpus(isLoading = false) {
     `;
 }
 
+function updateStyleBlueprintVisibility() {
+    const section = elements.styleBlueprintSection;
+    if (!section) return;
+
+    const ready = Boolean(state.selectedAuthor && state.authorCorpusPapers.length);
+    section.classList.toggle('hidden', !ready);
+
+    if (!ready) {
+        if (elements.blueprintOutput) {
+            elements.blueprintOutput.innerHTML = `
+                <div class="p-3 border-dashed">
+                    <p class="text-slate-500 text-xs">Blueprint output appears here with voice profile, section plan, and writing guidelines.</p>
+                </div>
+            `;
+        }
+        return;
+    }
+
+    if (elements.blueprintAuthorInput && state.selectedAuthor?.display_name) {
+        elements.blueprintAuthorInput.value = state.selectedAuthor.display_name;
+    }
+}
+
 function updateBlueprintCorpusSummary() {
+    updateStyleBlueprintVisibility();
     if (!elements.blueprintCorpusSummary) return;
     if (!state.selectedAuthor || !state.authorCorpusPapers.length) {
-        elements.blueprintCorpusSummary.innerHTML = '<p class="text-xs text-slate-500">Search and load an author corpus to build a style blueprint.</p>';
+        elements.blueprintCorpusSummary.innerHTML = '';
         return;
     }
     elements.blueprintCorpusSummary.innerHTML = `
         <div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2">
-            <p class="text-sm text-slate-700">
+            <p class="text-xs text-slate-700">
                 <span class="font-medium">${escapeHtml(state.selectedAuthor.display_name)}</span> ·
-                ${state.selectedCorpusPaperIds.size} selected / ${state.authorCorpusPapers.length} loaded for blueprint analysis
+                ${state.selectedCorpusPaperIds.size} selected / ${state.authorCorpusPapers.length} loaded
             </p>
         </div>
     `;
@@ -449,37 +476,40 @@ function renderBlueprintOutput(data) {
         .map(item => `<li class="text-slate-700">${escapeHtml(item)}</li>`)
         .join('');
     const keywordList = (blueprint.keywords || [])
-        .map(item => `<span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs">${escapeHtml(item)}</span>`)
+        .map(item => `<span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 text-[11px]">${escapeHtml(item)}</span>`)
         .join('');
 
     elements.blueprintOutput.innerHTML = `
-        <div class="rounded-xl border border-slate-200 p-4 bg-slate-50">
-            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Author</p>
-            <p class="text-sm font-semibold text-slate-900 mb-3">${escapeHtml(data.author_name || '')} · ${(data.paper_ids || []).length || data.total_papers || 0} papers analyzed</p>
-
-            <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Tone</p>
-            <p class="text-sm text-slate-700 mb-3">${escapeHtml(blueprint.tone || blueprint.voice_profile || 'No profile generated.')}</p>
-
-            <div class="grid md:grid-cols-2 gap-4">
-                <div>
-                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Section Blueprint</p>
-                    <ol class="list-decimal list-inside space-y-1 text-sm">${sectionList || '<li class="text-slate-500">No sections generated.</li>'}</ol>
-                </div>
-                <div>
-                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Contribution Framing</p>
-                    <p class="text-sm text-slate-700 mb-2">${escapeHtml(blueprint.contribution_framing || 'No framing notes generated.')}</p>
-                    <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Citation Style</p>
-                    <p class="text-sm text-slate-700">${escapeHtml(blueprint.citation_style_notes || 'No citation notes generated.')}</p>
-                </div>
+        <div class="p-3 space-y-3">
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-0.5">Author</p>
+                <p class="text-sm font-semibold text-slate-900">${escapeHtml(data.author_name || '')} · ${(data.paper_ids || []).length || data.total_papers || 0} papers</p>
             </div>
 
-            <div class="mt-3">
-                <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Recurring Keywords</p>
-                <div class="flex flex-wrap gap-1.5">${keywordList || '<span class="text-sm text-slate-500">No keywords extracted.</span>'}</div>
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-0.5">Tone</p>
+                <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(blueprint.tone || blueprint.voice_profile || 'No profile generated.')}</p>
             </div>
-            <div class="mt-3">
-                <p class="text-xs uppercase tracking-wide text-slate-500 mb-1">Sample Phrases</p>
-                <div class="flex flex-wrap gap-1.5">${(blueprint.sample_phrases || []).map(item => `<span class="px-2 py-1 rounded-md bg-white border border-slate-200 text-slate-700 text-xs">${escapeHtml(item)}</span>`).join('') || '<span class="text-sm text-slate-500">No sample phrases extracted.</span>'}</div>
+
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-0.5">Section Blueprint</p>
+                <ol class="list-decimal list-inside space-y-1 text-xs text-slate-700">${sectionList || '<li class="text-slate-500">No sections generated.</li>'}</ol>
+            </div>
+
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-0.5">Contribution Framing</p>
+                <p class="text-xs text-slate-700 leading-relaxed mb-2">${escapeHtml(blueprint.contribution_framing || 'No framing notes generated.')}</p>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-0.5">Citation Style</p>
+                <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(blueprint.citation_style_notes || 'No citation notes generated.')}</p>
+            </div>
+
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Recurring Keywords</p>
+                <div class="flex flex-wrap gap-1.5">${keywordList || '<span class="text-xs text-slate-500">No keywords extracted.</span>'}</div>
+            </div>
+            <div>
+                <p class="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Sample Phrases</p>
+                <div class="flex flex-wrap gap-1.5">${(blueprint.sample_phrases || []).map(item => `<span class="px-2 py-1 rounded-md bg-slate-50 border border-slate-200 text-slate-700 text-[11px]">${escapeHtml(item)}</span>`).join('') || '<span class="text-xs text-slate-500">No sample phrases extracted.</span>'}</div>
             </div>
         </div>
     `;
@@ -488,8 +518,15 @@ function renderBlueprintOutput(data) {
 async function createAuthorBlueprint(authorName) {
     const author = String(authorName || '').trim();
     if (!author || !elements.blueprintOutput) return;
+
+    const discoveryPanel = document.getElementById('feature-discovery');
+    if (!discoveryPanel || discoveryPanel.classList.contains('hidden')) {
+        showWorkspacePanel('feature-discovery');
+    }
+    scrollToAuthorCorpus();
+
     setLoading(elements.blueprintBtn, true, 'Creating…');
-    elements.blueprintOutput.innerHTML = '<p class="text-sm text-indigo-600">Building author blueprint…</p>';
+    elements.blueprintOutput.innerHTML = '<div class="p-3"><p class="text-sm text-indigo-600">Building author blueprint…</p></div>';
 
     try {
         const selectedPapers = state.authorCorpusPapers.filter(paper =>
@@ -519,8 +556,9 @@ async function createAuthorBlueprint(authorName) {
         const data = await response.json();
         state.styleBlueprint = data;
         renderBlueprintOutput(data);
+        scrollToAuthorCorpus();
     } catch (err) {
-        elements.blueprintOutput.innerHTML = `<p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p>`;
+        elements.blueprintOutput.innerHTML = `<div class="p-3"><p class="text-sm text-red-600">${escapeHtml(err.message || 'Blueprint generation failed.')}</p></div>`;
     } finally {
         setLoading(elements.blueprintBtn, false);
     }
@@ -776,8 +814,10 @@ function renderDraftReferences(draft) {
 
 function showWorkspacePanel(targetId) {
     const panelAliases = {
-        'feature-results': 'feature-results',
-        'feature-paper-list': 'feature-results',
+        'feature-results': 'feature-discovery',
+        'feature-paper-list': 'feature-discovery',
+        'feature-author-corpus': 'feature-discovery',
+        'feature-blueprint': 'feature-discovery',
     };
     const resolvedId = panelAliases[targetId] || targetId;
 
@@ -797,6 +837,22 @@ function showWorkspacePanel(targetId) {
     });
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function scrollToSearchResults() {
+    const section = document.getElementById('searchResultsSection');
+    if (!section) return;
+    requestAnimationFrame(() => {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+}
+
+function scrollToAuthorCorpus() {
+    const sidebar = document.getElementById('authorCorpusSidebar');
+    if (!sidebar) return;
+    requestAnimationFrame(() => {
+        sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 }
 
 function bindSidebarUX() {
@@ -921,7 +977,12 @@ async function searchPapers() {
 
     setLoading(elements.searchBtn, true, 'Searching…');
     initStreamingSearchState(query);
-    showWorkspacePanel('feature-results');
+    const discoveryPanel = document.getElementById('feature-discovery');
+    if (!discoveryPanel || discoveryPanel.classList.contains('hidden')) {
+        showWorkspacePanel('feature-discovery');
+    }
+    renderSearchResults();
+    scrollToSearchResults();
 
     try {
         const response = await fetch(`${API_BASE_URL}/api/v1/agents/research/iterative/stream`, {
@@ -2608,11 +2669,12 @@ elements.tryQueries.forEach(btn => {
 showEmpty(
     elements.searchProgressContainer,
     'No search yet',
-    'Go to Paper Search, run the agent, then review papers here.'
+    'Enter a research question above and run the agent. Progress and papers appear here.'
 );
 
 renderReferenceSetSummary();
 renderCollectionWorkspace();
+updateStyleBlueprintVisibility();
 loadSources();
 loadLlmStatus();
 bindSelectionControls();
