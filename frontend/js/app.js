@@ -36,6 +36,7 @@ const elements = {
     sourceCheckboxes: document.querySelectorAll('.source-checkbox'),
     authorSearchInput: document.getElementById('authorSearchInput'),
     authorSearchBtn: document.getElementById('authorSearchBtn'),
+    authorCorpusResetBtn: document.getElementById('authorCorpusResetBtn'),
     authorSearchResults: document.getElementById('authorSearchResults'),
     authorCorpusResults: document.getElementById('authorCorpusResults'),
     blueprintAuthorInput: document.getElementById('blueprintAuthorInput'),
@@ -218,6 +219,36 @@ function renderPaperCard(paper, index) {
             </div>
         </article>
     `;
+}
+
+function resetAuthorCorpus() {
+    state.selectedAuthor = null;
+    state.authorCorpusPapers = [];
+    state.selectedCorpusPaperIds = new Set();
+    state.authorSearchResults = [];
+    state.styleBlueprint = null;
+
+    if (elements.authorSearchInput) {
+        elements.authorSearchInput.value = '';
+    }
+    if (elements.blueprintAuthorInput) {
+        elements.blueprintAuthorInput.value = '';
+    }
+    if (elements.blueprintCorpusSummary) {
+        elements.blueprintCorpusSummary.innerHTML = '';
+    }
+    if (elements.blueprintOutput) {
+        elements.blueprintOutput.innerHTML = `
+            <div class="p-3 border-dashed">
+                <p class="text-slate-500 text-xs">Blueprint output appears here with voice profile, section plan, and writing guidelines.</p>
+            </div>
+        `;
+    }
+
+    renderAuthorSearchResults();
+    renderAuthorCorpus();
+    updateStyleBlueprintVisibility();
+    syncRightSidebarIconStates();
 }
 
 async function searchAuthorPapers(authorName) {
@@ -2883,6 +2914,7 @@ elements.stormTopicInput?.addEventListener('keydown', (e) => {
 elements.authorSearchBtn?.addEventListener('click', () => {
     searchAuthorPapers(elements.authorSearchInput?.value);
 });
+elements.authorCorpusResetBtn?.addEventListener('click', resetAuthorCorpus);
 elements.authorSearchInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') searchAuthorPapers(e.target.value);
 });
