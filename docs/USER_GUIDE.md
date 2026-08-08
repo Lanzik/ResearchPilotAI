@@ -1,8 +1,8 @@
-# User Guide — STORM Perspectives (Phase 4)
+# User Guide — Unified Workspace (Phase 6)
 
-ResearchPilot helps you explore academic literature and plan research with a local LLM. Phase 4 adds a **STORM Research Studio**: clarify the research goal, discover multiple perspectives, run grounded expert interviews, surface knowledge gaps, and produce a prioritized roadmap — without jumping to a final answer.
+ResearchPilot helps you explore academic literature, learn an author’s writing style, and plan multi-perspective research with a local LLM. Phase 6 keeps the same capabilities as Phase 4 complete, but presents them in **one workspace shell**: Research Studio, Writing Studio, and STORM Studio share the left nav; author tools float beside search.
 
-**Ports for this worktree (Phase 4 complete):** backend `8004`, frontend `3004`. Phase 3 Writing Studio remains available in the same UI.
+**Ports for this worktree:** backend `8004`, frontend `3006` (recommended). The API is unchanged from Phase 4 complete.
 
 ## Quick start
 
@@ -25,38 +25,41 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8004
 
 ```bash
 cd frontend
-python3 -m http.server 3004
+python3 -m http.server 3006
 ```
 
-Open [http://localhost:3004](http://localhost:3004).
+Open [http://localhost:3006](http://localhost:3006).
 
 API docs: [http://localhost:8004/docs](http://localhost:8004/docs)
 
-## STORM workflow
+## Workspace overview
 
 ```text
-Topic
-  → Research goal (domain, assumptions, ambiguous terms)
-  → 5–10 perspectives with expert personas
-  → Writer↔expert interviews grounded in retrieved papers
-  → Knowledge gaps + research roadmap + mind map
-  → Suggested next paper retrievals (no invented citations)
-  → Optional STORM outline for later drafting
+Left sidebar
+  ├── Research Studio   → search + collections + author / style rail
+  ├── Writing Studio    → citation set + outline + draft / revise
+  └── STORM Studio      → perspectives, interviews, gaps, roadmap
+
+Collapse chevrons shrink left or right rails to icons.
+Checkboxes under Collections / Right panel show or hide blocks.
 ```
 
-1. Open **STORM Studio** in the sidebar.
-2. Enter a research topic (not a request for an immediate final answer).
-3. Choose perspective count, interview turns, and papers per perspective.
-4. Click **Run STORM** (or **Perspectives only** for a lighter first pass).
-5. Review the report sections: goal, perspectives, discussions, gaps, roadmap, mind map, suggested next papers.
+Tips:
 
-Expert answers cite retrieved titles/abstracts only. When evidence is missing, the report lists what should be retrieved next.
+- Use **All / None** next to each checkbox group for bulk visibility.
+- Collapse preferences are remembered in the browser (`localStorage`).
+- Author Corpus **Reset** clears author search, loaded papers, and style blueprint UI — it does **not** clear topic search results or your citation reference set.
+
+## Research Studio
+
+1. Enter a research question and run the agent.
+2. Select papers (selections persist across pages).
+3. Open a **collection** for metadata, on-demand synthesis, and RAG chat (Collections sit above the results list).
+4. Use the **right rail** to search an author, load a corpus, and create a **style blueprint** without leaving search.
+
+Style learning and topic search stay independent: loading an author does not wipe search hits.
 
 ## Writing Studio (Phase 3)
-
-The author-style writing workflow is unchanged: author corpus → style blueprint → paper outline → section draft/revise with a separate citation pool. Use it after STORM when you are ready to draft.
-
-## Workflow overview (Phase 3)
 
 ```text
 Topic search (many authors)
@@ -68,76 +71,55 @@ Citation reference set (search and/or other authors)
 Paper blueprint (outline) → Stream draft / revise sections
 ```
 
-Two pools stay separate:
-
 | Pool | Purpose |
 |------|---------|
 | **Style corpus** | Papers by author X used only to learn tone, sections, phrasing |
-| **Citation reference set** | Papers from search and/or authors Y/Z/M used as `[1]`, `[2]`, … when drafting |
+| **Citation reference set** | Papers used as `[1]`, `[2]`, … when drafting |
 
-Loading an author corpus does **not** replace your topic search results.
+### Build a citation reference set
 
----
+In **Writing Studio → Citation reference set**:
 
-## Phase 3 — Writing Studio
-
-### 1. Topic search (optional but recommended for citations)
-
-1. Ask a research question and run the agent (same Phase 2 search UX).
-2. Select papers from the multi-author results.
-3. Keep that selection — you will add it to the citation set later.
-
-### 2. Author search and style blueprint
-
-1. In **Author search and corpus**, type a name (e.g. *Yann LeCun*) and click **Search Authors**.
-2. Pick the matching author → **Load corpus**.
-3. Check papers for style learning (default: top 8).
-4. Click **Create Blueprint**.
-
-The blueprint shows tone, section patterns, contribution framing, and sample phrases. It does **not** auto-fill the citation reference set.
-
-### 3. Build a citation reference set
-
-In **Writing studio → Citation reference set**:
-
-- **Add selected search papers** — from the topic search selection (any authors).
-- **Add selected corpus papers** — from the current author corpus (or load several authors over time and add each batch).
+- **Add selected search papers** — from Research Studio selection. If nothing is selected, you are taken to the search results to pick papers.
+- **Add selected corpus papers** — from the author corpus. If nothing is selected, you are taken to the author tools rail.
 - Remove individual papers or **Clear** the set.
 
 Deduplication is by `paper_id`.
 
-### 4. Create a paper blueprint
+### Outline and draft
 
-1. Enter topic, optional venue, and claims (one per line).
-2. Click **Create Paper Blueprint**.
-
-You get a section outline aligned with the style blueprint, with the citation set attached for drafting.
-
-### 5. Draft and revise
-
-1. Choose a section → **Stream Draft**.
-2. The editor fills with streamed text; the panel lists **References for this section** (`[1]`, `[2]`, …), marking which were cited.
+1. Enter topic, optional venue, and claims (one per line) → **Create Paper Blueprint**.
+2. Choose a section → **Stream Draft**.
 3. Enter revision feedback → **Revise Draft**.
 
-If you see citation markers but “undefined” references, add papers to the citation set and draft again. Draft/revise always sends the current citation set to the API.
+Draft/revise always sends the current citation set to the API. If markers look “undefined”, add papers to the citation set and draft again.
 
----
+## STORM Studio (Phase 4)
 
-## Phase 2 — Collections (still available)
+```text
+Topic
+  → Research goal (domain, assumptions, ambiguous terms)
+  → 5–10 perspectives with expert personas
+  → Writer↔expert interviews grounded in retrieved papers
+  → Knowledge gaps + research roadmap + mind map
+  → Suggested next paper retrievals (no invented citations)
+```
 
-You can still open **collection tabs** from search selections for metadata, on-demand synthesis, and RAG chat.
+1. Open **STORM Studio**.
+2. Enter a research topic (not a request for an immediate final answer).
+3. Choose perspective count, interview turns, and papers per perspective.
+4. Click **Run full STORM** (or **Perspectives only** for a lighter first pass).
+5. Review goal, perspectives, discussions, gaps, roadmap, mind map, and suggested next papers.
+
+Expert answers cite retrieved titles/abstracts only. When evidence is missing, the report lists what to retrieve next.
+
+## Collections (Phase 2)
 
 ```text
 Search  →  Select papers  →  Open collection tab  →  Metadata / Synthesis / Chat
 ```
 
-Results are paginated (5 per page). Selections persist across pages. Collection synthesis is on demand — not automatic after search.
-
-### Collection chat (RAG)
-
-Ask questions grounded in selected abstracts (e.g. *What methods do these papers share?*). Answers cite titles when possible.
-
----
+Results are paginated (5 per page). Collection synthesis is on demand — not automatic after search. Sidebar checkboxes can hide the whole Collections panel or only Metadata / Synthesis / Chat blocks.
 
 ## Search settings
 
@@ -167,13 +149,13 @@ See [API.md](./API.md) for full endpoint documentation.
 **Author search:**
 
 ```bash
-curl "http://localhost:8002/api/v1/authors/search?q=Yann%20LeCun&max_results=5"
+curl "http://localhost:8004/api/v1/authors/search?q=Yann%20LeCun&max_results=5"
 ```
 
 **Stream a section draft:**
 
 ```bash
-curl -N -X POST http://localhost:8002/api/v1/writing/draft/stream \
+curl -N -X POST http://localhost:8004/api/v1/writing/draft/stream \
   -H "Content-Type: application/json" \
   -d '{
     "paper_blueprint_id": "<uuid>",
@@ -189,15 +171,20 @@ curl -N -X POST http://localhost:8002/api/v1/writing/draft/stream \
 | Problem | Likely cause |
 |---------|----------------|
 | "No LLM — set OLLAMA_MODEL" | Ollama not running or model not pulled |
-| "Backend offline" | API not running on port **8002** |
-| Topic search wiped after author load | Fixed in current UI — hard-refresh if you still see old behavior |
+| "Backend offline" | API not running on port **8004** |
+| Right author rail missing | All Right panel checkboxes unchecked — turn one back on |
+| Add search/corpus papers jumps away | Nothing selected — UI routes you to pick papers first |
+| Topic search wiped after author load | Should not happen; hard-refresh if you still see old behavior |
 | Draft has `[1]`/`[2]` but empty references panel | Citation set empty when drafting — add papers, then stream again |
 | Style author’s papers appear as citations | Only if you explicitly added them to the citation set |
 | Few or no papers | Narrow query, source API limits, or network errors |
 
 ## Related docs
 
-- [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 scope and milestones
+- [PHASE_6_WORKSPACE.md](./PHASE_6_WORKSPACE.md) — Phase 6 scope and UX map
+- [DEVELOPER.md](./DEVELOPER.md) — setup and code review guide
+- [PHASE_4_STORM.md](./PHASE_4_STORM.md) — STORM design
+- [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — writing milestones
 - [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — collections / RAG baseline
 - [AGENTS.md](./AGENTS.md) — how agents work internally
 - [API.md](./API.md) — endpoint reference

@@ -1,6 +1,6 @@
 # API Reference
 
-Base URL: `http://localhost:8004` (Phase 4 complete / storm-complete worktree; perspectives uses `8003`, Phase 3 `8002`, Phase 2 `8001`, Phase 1 `8000`)
+Base URL: `http://localhost:8004` (Phase 4 complete and Phase 6; perspectives uses `8003`, Phase 3 `8002`, Phase 2 `8001`, Phase 1 `8000`). Phase 6 UI is typically served on port `3006` and does not add endpoints.
 
 Interactive docs: `/docs` (OpenAPI)
 

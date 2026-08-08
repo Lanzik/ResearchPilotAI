@@ -1,29 +1,28 @@
-# ResearchPilot — Phase 4 Complete: STORM Integration & UI/UX
+# ResearchPilot — Phase 6: Unified Workspace UI/UX
 
-**Branch:** `feature/storm-complete`  
-**Worktree:** `ResearchPilot-storm-complete`  
-**Base:** `feature/storm-perspectives` (Phase 4.1–4.3)
+**Branch:** `feature/phase-6`  
+**Worktree:** `ResearchPilot-phase-6`  
+**Base:** `feature/storm-complete` (Phase 4 complete)
 
-Finish Phase 4 by integrating STORM pipeline elements end-to-end and completing the UI/UX: perspectives → conversations → dossier → outline → article drafting → export, as one polished studio flow.
+Polish the product shell so Research Studio, Writing Studio, and STORM Studio share one workspace: collapsible sidebars, floating author/style tools beside search, Collections above results, and clearer handoffs into citation drafting.
 
 ## Focus of this worktree
 
 | Area | Goal |
 |------|------|
-| **Integration** | Wire Phase 4.4 article generation into the STORM session (dossier refs → WritingAgent) |
-| **UI/UX** | Complete studio flow: clear stages, conversation viewer, outline/report, draft handoff |
-| **Polish** | Coherent navigation across Search / Writing / STORM; export Markdown |
+| **Workspace shell** | Left nav + collapsible rails; studio panels without siloed pages |
+| **Research Studio** | Search, collections, author corpus, and style blueprint on one surface |
+| **Writing handoff** | Route “add papers” actions to the right picker when nothing is selected |
+| **Docs** | Developer + review guide for the frontend-heavy delta |
 
-## Inherited Phase 4 capabilities
+## Inherited capabilities
 
-| Step | Capability | Status |
-|------|------------|--------|
-| 1 | Perspective discovery | Done (4.1) |
-| 2 | Perspective-guided conversations | Done (4.2) |
-| 3 | Information curation (gaps, roadmap, mind map) | Done (4.3b) |
-| 4 | STORM outline | Done (4.3) |
-| 5 | Section writing with citations from dossier | In progress (4.4) |
-| 6 | Polish / export + complete UI | In progress (4.5) |
+| Phase | Capability | Status |
+|-------|------------|--------|
+| 1–2 | Agentic search, collections, RAG chat, CrewAI orchestrator | Done |
+| 3 | Author corpus, style/paper blueprints, guided draft/revise | Done |
+| 4 | STORM perspectives, interviews, gaps, roadmap, mind map | Done |
+| 6 | Unified workspace UX (this branch) | Done |
 
 ## Phase overview
 
@@ -33,19 +32,21 @@ Finish Phase 4 by integrating STORM pipeline elements end-to-end and completing 
 | 2 | `feature/paper-rag` | Search → select papers → metadata → synthesis → chat |
 | 3 | `feature/writing-agent` | Author style + separate citations → outline → guided drafting |
 | 4 | `feature/storm-perspectives` | STORM pre-writing + perspective-guided research |
-| 4 complete | `feature/storm-complete` (this) | Integrate elements + complete UI/UX |
+| 4 complete | `feature/storm-complete` | STORM integration + studio UI baseline |
+| 6 | `feature/phase-6` (this) | Unified workspace UI/UX |
 
 ## Documentation
 
 | Doc | Audience | Contents |
 |-----|----------|----------|
-| [docs/PHASE_4_STORM.md](docs/PHASE_4_STORM.md) | Everyone | Phase 4 scope, architecture, milestones |
-| [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Phase 3 baseline (inherited) |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | STORM + Writing Studio |
-| [docs/API.md](docs/API.md) | Integrators | REST/SSE endpoints |
+| [docs/PHASE_6_WORKSPACE.md](docs/PHASE_6_WORKSPACE.md) | Everyone | Phase 6 scope, UX map, milestones |
+| [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup + **code review guide** |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | End users | Workspace walkthrough |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | Layout and worktrees |
+| [docs/API.md](docs/API.md) | Integrators | REST/SSE (unchanged in Phase 6) |
 | [docs/AGENTS.md](docs/AGENTS.md) | Developers | Agents and LLM flows |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Developers | Worktrees and system layout |
-| [docs/DEVELOPER.md](docs/DEVELOPER.md) | Contributors | Setup and contribution |
+| [docs/PHASE_4_STORM.md](docs/PHASE_4_STORM.md) | Everyone | STORM baseline |
+| [docs/PHASE_3_WRITING_AGENT.md](docs/PHASE_3_WRITING_AGENT.md) | Everyone | Writing baseline |
 
 ## Quick start
 
@@ -56,22 +57,32 @@ ollama pull gemma3:4b
 ollama serve
 ```
 
-### 2. Backend
+### 2. Backend (API unchanged — port 8004)
 
 ```bash
 cd backend && uv sync
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8004
 ```
 
-### 3. Frontend
+### 3. Frontend (recommend 3006 for this worktree)
 
 ```bash
-cd frontend && python3 -m http.server 3004
+cd frontend && python3 -m http.server 3006
 ```
 
-Open [http://localhost:3004](http://localhost:3004). API docs: [http://localhost:8004/docs](http://localhost:8004/docs).
+Open [http://localhost:3006](http://localhost:3006). API docs: [http://localhost:8004/docs](http://localhost:8004/docs).
 
-Use port **8004/3004** so Phase 4 perspectives (`8003/3003`) and Phases 1–3 can run in parallel.
+`frontend/js/app.js` expects the API at `http://localhost:8004`.
+
+## What changed in Phase 6 (review this first)
+
+Primary diff vs `feature/storm-complete`:
+
+- `frontend/index.html` — workspace shell, left/right toggles, Author Corpus Reset
+- `frontend/js/app.js` — sidebar UX, visibility, reset, empty-selection navigation
+- `frontend/css/styles.css` — collapse / float / hide layout rules
+
+Backend agents and `/api/v1/*` contracts are unchanged. Start with [docs/DEVELOPER.md](docs/DEVELOPER.md#code-review-guide-phase-6).
 
 ## Tests
 
@@ -80,4 +91,4 @@ cd backend
 OLLAMA_MODEL="" uv run pytest -v
 ```
 
-Inherited Phase 3–4 suite plus `tests/test_storm.py`.
+Inherited Phase 2–4 suite (`tests/test_storm.py`, writing, collections, …). Phase 6 has no new backend tests; verify UI manually with the checklist in the developer guide.

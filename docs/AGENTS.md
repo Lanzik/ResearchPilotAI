@@ -345,8 +345,17 @@ Collections are lost on server restart.
 
 ## Frontend (`frontend/js/app.js`)
 
+Phase 6 wraps studios in one workspace shell (see [PHASE_6_WORKSPACE.md](./PHASE_6_WORKSPACE.md)).
+
 | Function | Role |
 |----------|------|
+| `bindSidebarUX()` | Left/right collapse, visibility toggles, bulk All/None |
+| `showWorkspacePanel()` | Switch Research / Writing / STORM; optional scroll target |
+| `applyAsideSectionVisibility()` | Right-rail section show/hide |
+| `applyCollectionSectionVisibility()` | Collections panel / block show/hide |
+| `resetAuthorCorpus()` | Clear author search, corpus, and style blueprint UI |
+| `addSelectedSearchToReferences()` | Merge search picks into citation set (or navigate to pick) |
+| `addSelectedCorpusToReferences()` | Merge corpus picks into citation set (or navigate to pick) |
 | `searchPapers()` | Streaming search with `skip_synthesis: true` |
 | `consumeAgentStream()` | Parse SSE events |
 | `renderSearchResults()` | Progress card + paper list |
@@ -514,10 +523,11 @@ Tests use `FakeLLM`, mocked `PaperDiscoveryService`, and orchestrator tool fallb
 
 ## Related docs
 
+- [PHASE_6_WORKSPACE.md](./PHASE_6_WORKSPACE.md) — unified workspace UI
 - [PHASE_4_STORM.md](./PHASE_4_STORM.md) — Phase 4 STORM scope
-- [USER_GUIDE.md](./USER_GUIDE.md) — STORM Studio + Writing Studio usage
+- [USER_GUIDE.md](./USER_GUIDE.md) — workspace walkthrough
 - [API.md](./API.md) — endpoint schemas
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — system layout
 - [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — Phase 3 scope
 - [PHASE_2_PAPER_RAG.md](./PHASE_2_PAPER_RAG.md) — Phase 2 baseline
-- [DEVELOPER.md](./DEVELOPER.md) — contributor guide
+- [DEVELOPER.md](./DEVELOPER.md) — setup and code review guide

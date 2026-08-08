@@ -167,8 +167,8 @@ Service                store                   article polish
 
 - [x] STORM studio UI (baseline)
 - [x] USER_GUIDE / API.md / AGENTS.md updates
-- [ ] End-to-end studio UX: stages, conversation viewer, dossier, outline, draft export
-- [ ] Integrate Search / Writing / STORM surfaces into one coherent flow
+- [x] End-to-end studio UX: stages, conversation viewer, dossier, outline, draft export (baseline in `storm-complete`)
+- [x] Integrate Search / Writing / STORM surfaces into one coherent flow — continued in [PHASE_6_WORKSPACE.md](./PHASE_6_WORKSPACE.md)
 
 ## Dependencies on earlier phases
 
@@ -199,6 +199,7 @@ Service                store                   article polish
 | Phase 3 (`writing-agent`) | 8002 | 3002 |
 | Phase 4 (`storm-perspectives`) | 8003 | 3003 |
 | Phase 4 complete (`storm-complete`) | 8004 | 3004 |
+| Phase 6 (`phase-6`) | 8004 | 3006 |
 
 ## References
 
@@ -208,7 +209,8 @@ Service                store                   article polish
 
 ## Related docs
 
+- [PHASE_6_WORKSPACE.md](./PHASE_6_WORKSPACE.md) — unified workspace UI (Phase 6)
 - [PHASE_3_WRITING_AGENT.md](./PHASE_3_WRITING_AGENT.md) — inherited writing baseline
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — worktrees and system layout
 - [AGENTS.md](./AGENTS.md) — existing agents
-- [DEVELOPER.md](./DEVELOPER.md) — setup and contribution guide
+- [DEVELOPER.md](./DEVELOPER.md) — setup and code review guide
