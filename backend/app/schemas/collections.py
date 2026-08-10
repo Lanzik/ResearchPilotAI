@@ -49,3 +49,35 @@ class SynthesizeResponse(BaseModel):
 class ChatResponse(BaseModel):
     collection_id: str
     reply: str
+
+
+class SectionItemSchema(BaseModel):
+    key: str
+    heading: str
+    body: str = ""
+
+
+class PaperSectionsStatus(BaseModel):
+    paper_id: str
+    title: str = ""
+    sections_status: str
+    sections_error: str | None = None
+    sections_warnings: list[str] = Field(default_factory=list)
+    selected_section_keys: list[str] = Field(default_factory=list)
+    section_count: int = 0
+
+
+class ExtractSectionsResponse(BaseModel):
+    collection_id: str
+    papers: list[dict]
+    statuses: list[PaperSectionsStatus]
+
+
+class UpdatePaperSectionsRequest(BaseModel):
+    paper_id: str = Field(..., min_length=1)
+    selected_section_keys: list[str] = Field(default_factory=list)
+
+
+class UpdatePaperSectionsResponse(BaseModel):
+    collection_id: str
+    paper: dict

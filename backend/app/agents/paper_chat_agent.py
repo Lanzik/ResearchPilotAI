@@ -52,7 +52,8 @@ class PaperChatAgent(BaseAgent):
         context_block = build_paper_context(papers)
         focus_line = f"\nFocus: {focus}\n" if focus else ""
         prompt = (
-            "You are a research assistant. Synthesize ONLY the selected papers below.\n"
+            "You are a research assistant. Synthesize ONLY the selected papers below, "
+            "using their imported sections.\n"
             f"{focus_line}\n"
             f"Papers:\n{context_block}\n\n"
             "Write a concise 3-paragraph summary covering: (1) main themes, "
@@ -97,7 +98,7 @@ class PaperChatAgent(BaseAgent):
 
         prompt = (
             "You are a research assistant answering questions about ONLY the papers below. "
-            "Ground answers in the provided abstracts. Cite paper titles or ids when relevant. "
+            "Ground answers in the provided imported sections. Cite paper titles or ids when relevant. "
             "If the papers do not contain enough information, say so clearly.\n\n"
             f"Papers:\n{context_block}\n"
             f"{history_section}\n"

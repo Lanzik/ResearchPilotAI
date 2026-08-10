@@ -152,6 +152,19 @@ function getPaperKey(paper) {
     return `${paper.source || 'unknown'}::${paper.title || 'untitled'}`;
 }
 
+function downloadPaperPdf(pdfUrl, title) {
+    if (!pdfUrl) return;
+    const url = new URL(`${API_BASE_URL}/api/v1/paper-sections/download`);
+    url.searchParams.set('url', pdfUrl);
+    if (title) url.searchParams.set('filename', title);
+    const a = document.createElement('a');
+    a.href = url.toString();
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+
 function getTotalPaperPages() {
     return Math.max(1, Math.ceil(state.currentSearchResults.length / PAPERS_PER_PAGE));
 }
@@ -209,7 +222,13 @@ function renderPaperCard(paper, index) {
             <p class="text-sm text-slate-600 leading-relaxed mb-4">${escapeHtml(truncate(paper.abstract))}</p>
             <div class="flex flex-wrap items-center gap-2">
                 ${paper.pdf_url ? `
-                    <a href="${paper.pdf_url}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-sm font-medium text-indigo-600 hover:bg-indigo-50 transition">PDF</a>
+                    <button
+                        type="button"
+                        class="download-pdf-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 transition"
+                        data-pdf-url="${escapeHtml(paper.pdf_url)}"
+                        data-pdf-title="${escapeHtml(paper.title || 'paper')}"
+                    >Download PDF</button>
+                    <a href="${paper.pdf_url}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-sm font-medium text-indigo-600 hover:bg-indigo-50 transition">Open PDF</a>
                 ` : ''}
                 ${paper.url ? `
                     <a href="${paper.url}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Source</a>
@@ -370,18 +389,26 @@ function renderAuthorCorpus(isLoading = false) {
             </div>
             <div class="space-y-2 max-h-[22rem] overflow-y-auto pr-0.5">
                 ${state.authorCorpusPapers.map(paper => `
-                    <label class="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                    <div class="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                         <input
                             type="checkbox"
                             class="corpus-paper-checkbox mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                             data-paper-id="${escapeHtml(paper.paper_id)}"
                             ${state.selectedCorpusPaperIds.has(paper.paper_id) ? 'checked' : ''}
                         >
-                        <div class="min-w-0">
+                        <div class="min-w-0 flex-1">
                             <p class="text-xs font-medium text-slate-900 leading-snug">${escapeHtml(paper.title)}</p>
                             <p class="text-[11px] text-slate-500 mt-0.5">${paper.year || 'Unknown year'} · ${paper.citation_count || 0} citations</p>
+                            ${paper.pdf_url ? `
+                                <a
+                                    href="${escapeHtml(paper.pdf_url)}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-block mt-1.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 hover:underline"
+                                >Open PDF</a>
+                            ` : ''}
                         </div>
-                    </label>
+                    </div>
                 `).join('')}
             </div>
         </div>
@@ -921,7 +948,7 @@ function applyCollectionSectionVisibility() {
         panel.classList.toggle('collection-user-hidden', !panelCheckbox.checked);
     }
 
-    ['collection-block-metadata', 'collection-block-synthesis', 'collection-block-chat'].forEach((blockClass) => {
+    ['collection-block-metadata', 'collection-block-sections', 'collection-block-synthesis', 'collection-block-chat'].forEach((blockClass) => {
         const enabled = isCollectionBlockEnabled(blockClass);
         document.querySelectorAll(`.${blockClass}`).forEach((block) => {
             block.classList.toggle('collection-user-hidden', !enabled);
@@ -1550,6 +1577,92 @@ async function consumeSimpleStream(response, onChunk) {
     return result;
 }
 
+function getCollectionPaperId(paper) {
+    return String(paper?.id || paper?.external_id || paper?.paper_id || paper?.title || '');
+}
+
+function renderCollectionSectionsBlock(tab) {
+    const papers = tab.papers || [];
+    const statusLine = tab.sectionsLoading
+        ? '<span class="text-sm text-indigo-600">Extracting sections…</span>'
+        : (tab.sectionsError ? `<span class="text-sm text-red-600">${escapeHtml(tab.sectionsError)}</span>` : '');
+
+    const paperBlocks = papers.map((paper, paperIndex) => {
+        const paperId = getCollectionPaperId(paper);
+        const status = paper.sections_status || 'pending';
+        const items = paper.section_items || [];
+        const selected = new Set(paper.selected_section_keys || []);
+        const statusLabel = {
+            pending: 'Pending',
+            loading: 'Loading…',
+            ready: 'Ready',
+            error: 'Error',
+            no_pdf: 'No PDF',
+        }[status] || status;
+
+        const checkboxes = items.length
+            ? items.map((item) => `
+                <label class="flex items-start gap-2 text-sm text-slate-700">
+                    <input
+                        type="checkbox"
+                        class="collection-section-cb mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        data-tab-id="${escapeHtml(tab.tabId)}"
+                        data-paper-id="${escapeHtml(paperId)}"
+                        data-section-key="${escapeHtml(item.key)}"
+                        ${selected.has(item.key) ? 'checked' : ''}
+                    >
+                    <span>
+                        <span class="font-medium">${escapeHtml(item.heading || item.key)}</span>
+                        <span class="text-slate-400 text-xs ml-1">(${(item.body || '').length} chars)</span>
+                    </span>
+                </label>
+            `).join('')
+            : `<p class="text-xs text-slate-500">${status === 'no_pdf' ? 'No PDF URL — abstract only if available.' : 'No sections extracted yet.'}</p>`;
+
+        return `
+            <article class="border border-slate-200 rounded-xl p-4" data-paper-id="${escapeHtml(paperId)}">
+                <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+                    <div>
+                        <h4 class="text-sm font-semibold text-slate-900 leading-snug">${escapeHtml(paper.title || 'Untitled')}</h4>
+                        <p class="text-xs text-slate-500 mt-0.5">Status: ${escapeHtml(statusLabel)}${paper.sections_error ? ` — ${escapeHtml(paper.sections_error)}` : ''}</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        ${status === 'error' ? `
+                            <button
+                                type="button"
+                                class="collection-retry-extract-btn px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-300 text-slate-700 hover:bg-slate-50"
+                                data-tab-id="${escapeHtml(tab.tabId)}"
+                            >Retry extract</button>
+                        ` : ''}
+                        <button
+                            type="button"
+                            class="collection-save-sections-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                            data-tab-id="${escapeHtml(tab.tabId)}"
+                            data-paper-id="${escapeHtml(paperId)}"
+                            data-paper-index="${paperIndex}"
+                            ${!items.length || tab.sectionsLoading ? 'disabled' : ''}
+                        >Save selection</button>
+                    </div>
+                </div>
+                <div class="space-y-2 max-h-48 overflow-y-auto pr-1">${checkboxes}</div>
+            </article>
+        `;
+    }).join('');
+
+    return `
+        <div class="collection-block-sections bg-white rounded-xl border border-slate-200 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <h3 class="text-lg font-semibold text-slate-900">Imported sections</h3>
+                ${statusLine}
+            </div>
+            <p class="text-sm text-slate-500 mb-4">
+                Mark sections to import for synthesis and chat. Abstract and Conclusion are selected by default when available.
+            </p>
+            <div class="space-y-3">${paperBlocks || '<p class="text-sm text-slate-500">No papers in this collection.</p>'}</div>
+        </div>
+    `;
+}
+
 function renderCollectionTabPanel(tab) {
     const metadataRows = tab.metadata.map(record => `
         <tr class="border-t border-slate-100">
@@ -1591,9 +1704,11 @@ function renderCollectionTabPanel(tab) {
                 </div>
             </div>
 
+            ${renderCollectionSectionsBlock(tab)}
+
             <div class="collection-block-synthesis bg-white rounded-xl border border-slate-200 p-6">
                 <h3 class="text-lg font-semibold text-slate-900 mb-2">Synthesis</h3>
-                <p class="text-sm text-slate-500 mb-4">Request a summary of the selected papers when you are ready.</p>
+                <p class="text-sm text-slate-500 mb-4">Uses the imported sections you selected above.</p>
                 <div class="flex flex-col sm:flex-row gap-2 mb-4">
                     <input
                         type="text"
@@ -1614,6 +1729,7 @@ function renderCollectionTabPanel(tab) {
 
             <div class="collection-block-chat bg-white rounded-xl border border-slate-200 p-6">
                 <h3 class="text-lg font-semibold text-slate-900 mb-4">Chat about these papers</h3>
+                <p class="text-sm text-slate-500 mb-3">Answers are grounded in the imported sections you selected.</p>
                 <div class="max-h-80 overflow-y-auto mb-4 p-3 rounded-xl bg-slate-50 border border-slate-100">${chatMessages || '<p class="text-sm text-slate-500">Ask questions about methods, themes, or gaps in the selected papers.</p>'}</div>
                 <div class="flex gap-2">
                     <input
@@ -1709,6 +1825,81 @@ async function loadCollectionMetadata(tab) {
     }
 }
 
+async function loadCollectionSections(tab) {
+    tab.sectionsLoading = true;
+    tab.sectionsError = '';
+    renderCollectionWorkspace();
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${tab.collectionId}/extract-sections`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        tab.papers = data.papers || tab.papers;
+    } catch (err) {
+        tab.sectionsError = err.message || 'Failed to extract sections.';
+    } finally {
+        tab.sectionsLoading = false;
+        renderCollectionWorkspace();
+    }
+}
+
+function collectSelectedSectionKeys(tabId, paperId) {
+    const boxes = elements.collectionTabContent?.querySelectorAll('.collection-section-cb');
+    if (!boxes) return [];
+    return Array.from(boxes)
+        .filter((box) => box.dataset.tabId === tabId && box.dataset.paperId === paperId && box.checked)
+        .map((box) => box.dataset.sectionKey)
+        .filter(Boolean);
+}
+
+async function savePaperSectionSelection(tabId, paperId) {
+    const tab = getCollectionTab(tabId);
+    if (!tab || !paperId) return;
+
+    const selected = collectSelectedSectionKeys(tabId, paperId);
+    const btn = Array.from(
+        elements.collectionTabContent?.querySelectorAll('.collection-save-sections-btn') || []
+    ).find((el) => el.dataset.tabId === tabId && el.dataset.paperId === paperId);
+    const label = btn?.textContent;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+    }
+
+    try {
+        const response = await fetch(`${API_BASE_URL}/api/v1/collections/${tab.collectionId}/sections`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                paper_id: paperId,
+                selected_section_keys: selected,
+            }),
+        });
+        if (!response.ok) {
+            const detail = await response.text();
+            throw new Error(detail || `HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        const updated = data.paper;
+        tab.papers = (tab.papers || []).map((paper) => (
+            getCollectionPaperId(paper) === paperId ? { ...paper, ...updated } : paper
+        ));
+        if (btn) btn.textContent = 'Saved';
+        setTimeout(() => {
+            if (btn) btn.textContent = 'Save selection';
+        }, 900);
+    } catch (err) {
+        alert(err.message || 'Failed to save section selection.');
+        if (btn && label) btn.textContent = label;
+    } finally {
+        if (btn) btn.disabled = false;
+        renderCollectionWorkspace();
+    }
+}
+
 async function openSelectedPapersTab() {
     const papers = getSelectedPapers();
     if (!papers.length) {
@@ -1741,6 +1932,8 @@ async function openSelectedPapersTab() {
             metadata: [],
             metadataLoading: true,
             metadataError: '',
+            sectionsLoading: false,
+            sectionsError: '',
             synthesis: '',
             synthesisFocus: '',
             synthesisLoading: false,
@@ -1754,6 +1947,7 @@ async function openSelectedPapersTab() {
         renderCollectionWorkspace();
         showWorkspacePanel('feature-discovery', { scrollTarget: 'collectionsSection' });
         await loadCollectionMetadata(tab);
+        await loadCollectionSections(tab);
     } catch (err) {
         alert(err.message || 'Failed to open selected papers.');
     } finally {
@@ -1838,6 +2032,11 @@ async function sendCollectionChat(tabId) {
 
 function bindSelectionControls() {
     elements.papersListContainer.addEventListener('click', (event) => {
+        const downloadBtn = event.target.closest('.download-pdf-btn');
+        if (downloadBtn?.dataset.pdfUrl) {
+            downloadPaperPdf(downloadBtn.dataset.pdfUrl, downloadBtn.dataset.pdfTitle);
+            return;
+        }
         const authorBtn = event.target.closest('.author-papers-btn');
         if (authorBtn?.dataset.authorName) {
             searchAuthorPapers(authorBtn.dataset.authorName);
@@ -1914,6 +2113,19 @@ function bindSelectionControls() {
         const synthesizeButton = event.target.closest('.collection-synthesize-btn');
         if (synthesizeButton?.dataset.tabId) {
             requestCollectionSynthesis(synthesizeButton.dataset.tabId);
+            return;
+        }
+
+        const saveSectionsBtn = event.target.closest('.collection-save-sections-btn');
+        if (saveSectionsBtn?.dataset.tabId && saveSectionsBtn?.dataset.paperId) {
+            savePaperSectionSelection(saveSectionsBtn.dataset.tabId, saveSectionsBtn.dataset.paperId);
+            return;
+        }
+
+        const retryExtractBtn = event.target.closest('.collection-retry-extract-btn');
+        if (retryExtractBtn?.dataset.tabId) {
+            const tab = getCollectionTab(retryExtractBtn.dataset.tabId);
+            if (tab) loadCollectionSections(tab);
             return;
         }
 

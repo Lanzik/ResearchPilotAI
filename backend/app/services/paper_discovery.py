@@ -28,9 +28,11 @@ class PaperDiscoveryService:
         ]
         self.max_workers = max_workers
         self.deduplicate = deduplicate
+        self.source_errors: list[str] = []
 
     def search(self, query: str, max_results: int = 10) -> list[Paper]:
         """Search all configured sources, merge, deduplicate, and rank results."""
+        self.source_errors = []
         if not self.sources:
             return []
 
@@ -48,6 +50,8 @@ class PaperDiscoveryService:
                     papers = future.result()
                     all_papers.extend(papers)
                 except Exception as exc:
+                    message = f"{source.name}: {exc}"
+                    self.source_errors.append(message)
                     logger.warning("Source %s failed: %s", source.name, exc)
 
         if self.deduplicate:
@@ -58,6 +62,7 @@ class PaperDiscoveryService:
 
     def search_by_author(self, author_name: str, max_results: int = 50) -> list[Paper]:
         """Search all configured sources for papers by a specific author."""
+        self.source_errors = []
         if not self.sources:
             return []
 
@@ -75,6 +80,8 @@ class PaperDiscoveryService:
                     papers = future.result()
                     all_papers.extend(papers)
                 except Exception as exc:
+                    message = f"{source.name}: {exc}"
+                    self.source_errors.append(message)
                     logger.warning("Author search failed on %s: %s", source.name, exc)
 
         if self.deduplicate:

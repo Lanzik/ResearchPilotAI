@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paper Sections Test — ResearchPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, sans-serif; }
+    pre.template {
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .section-block h3 {
+      letter-spacing: 0.04em;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+  <div class="max-w-5xl mx-auto px-4 py-8">
+    <header class="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-indigo-600">ResearchPilot · test page</p>
+        <h1 class="text-2xl font-bold text-slate-900">Paper section extractor</h1>
+        <p class="text-sm text-slate-600 mt-1">
+          Search papers, then download the PDF and split into <strong>all</strong> detected headings
+          (numbered sections included), with full section text plus an unsplit FULL TEXT block in the template.
+          Prefer <strong>arXiv</strong> for reliable PDFs. Semantic Scholar / OpenAlex need API keys when rate-limited
+          (<code class="text-xs">SEMANTIC_SCHOLAR_API_KEY</code>, <code class="text-xs">OPENALEX_API_KEY</code>).
+        </p>
+      </div>
+      <a href="index.html" class="text-sm text-indigo-600 hover:underline">← Main workspace</a>
+    </header>
+
+    <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm mb-4">
+      <form id="searchForm" class="flex flex-col sm:flex-row gap-2">
+        <input
+          id="query"
+          type="search"
+          required
+          minlength="2"
+          placeholder="e.g. retrieval augmented generation"
+          class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          value="attention is all you need"
+        />
+        <select id="maxResults" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <option value="5">5 results</option>
+          <option value="8" selected>8 results</option>
+          <option value="12">12 results</option>
+        </select>
+        <select id="sources" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <option value="arxiv" selected>arXiv only</option>
+          <option value="semantic_scholar">Semantic Scholar</option>
+          <option value="openalex">OpenAlex</option>
+          <option value="arxiv,semantic_scholar,openalex">All sources</option>
+        </select>
+        <button
+          type="submit"
+          class="rounded-lg bg-indigo-600 text-white text-sm font-medium px-4 py-2 hover:bg-indigo-700"
+        >
+          Search
+        </button>
+      </form>
+      <p id="status" class="text-xs text-slate-500 mt-2">API: <code id="apiBaseLabel"></code></p>
+    </section>
+
+    <div class="grid lg:grid-cols-2 gap-4">
+      <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <h2 class="text-sm font-semibold text-slate-800 mb-3">Search results</h2>
+        <div id="results" class="space-y-3 text-sm">
+          <p class="text-slate-500">Run a search to list papers.</p>
+        </div>
+      </section>
+
+      <section class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-semibold text-slate-800">Extracted sections</h2>
+          <button
+            id="copyTemplate"
+            type="button"
+            class="hidden text-xs font-medium text-indigo-600 hover:underline"
+          >
+            Copy text template
+          </button>
+        </div>
+        <div id="warnings" class="hidden mb-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2"></div>
+        <div id="sectionsView" class="space-y-4 text-sm mb-4">
+          <p class="text-slate-500">Pick a paper with a PDF, then click Extract.</p>
+        </div>
+        <details open class="border-t border-slate-100 pt-3">
+          <summary class="text-xs font-semibold uppercase tracking-wide text-slate-500 cursor-pointer">
+            Text template
+          </summary>
+          <pre id="textTemplate" class="template mt-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-800 max-h-[28rem] overflow-auto"></pre>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:8004/api/v1';
+    document.getElementById('apiBaseLabel').textContent = API_BASE;
+
+    const resultsEl = document.getElementById('results');
+    const sectionsView = document.getElementById('sectionsView');
+    const textTemplate = document.getElementById('textTemplate');
+    const warningsEl = document.getElementById('warnings');
+    const copyBtn = document.getElementById('copyTemplate');
+    const statusEl = document.getElementById('status');
+
+    let lastTemplate = '';
+
+    function setStatus(msg) {
+      statusEl.innerHTML = `API: <code>${API_BASE}</code> · ${msg}`;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function parseErrorDetail(text) {
+      try {
+        const data = JSON.parse(text);
+        if (typeof data?.detail === 'string') return data.detail;
+        if (Array.isArray(data?.detail)) {
+          return data.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+        }
+      } catch (_) {
+        /* plain text */
+      }
+      return text || 'Request failed';
+    }
+
+    document.getElementById('searchForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = document.getElementById('query').value.trim();
+      const max_results = document.getElementById('maxResults').value;
+      const sources = document.getElementById('sources').value;
+      resultsEl.innerHTML = '<p class="text-slate-500">Searching…</p>';
+      setStatus('searching…');
+      try {
+        const url = new URL(`${API_BASE}/paper-sections/search`);
+        url.searchParams.set('q', q);
+        url.searchParams.set('max_results', max_results);
+        url.searchParams.set('sources', sources);
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(parseErrorDetail(await res.text()));
+        const data = await res.json();
+        const warningText = (data.warnings || []).filter(Boolean).join(' · ');
+        setStatus(
+          warningText
+            ? `${data.total} papers · ${escapeHtml(warningText)}`
+            : `${data.total} papers`
+        );
+        if (!data.papers.length) {
+          resultsEl.innerHTML = warningText
+            ? `<p class="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs">${escapeHtml(warningText)}</p>`
+            : '<p class="text-slate-500">No papers found.</p>';
+          return;
+        }
+        const warningBanner = warningText
+          ? `<p class="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 text-xs mb-3">${escapeHtml(warningText)}</p>`
+          : '';
+        resultsEl.innerHTML = warningBanner + data.papers.map((p, idx) => {
+          const authors = (p.authors || []).slice(0, 3).join(', ') || 'Unknown authors';
+          const year = p.year || 'n.d.';
+          const pdfBadge = p.has_pdf
+            ? '<span class="text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded text-[10px] font-semibold">PDF</span>'
+            : '<span class="text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded text-[10px] font-semibold">no PDF</span>';
+          return `
+            <article class="border border-slate-200 rounded-lg p-3 hover:border-indigo-300">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="text-[10px] uppercase tracking-wide text-slate-400">${escapeHtml(p.source)} · ${escapeHtml(String(year))} ${pdfBadge}</div>
+                  <h3 class="font-medium text-slate-900 leading-snug mt-0.5">${escapeHtml(p.title)}</h3>
+                  <p class="text-xs text-slate-500 mt-1">${escapeHtml(authors)}</p>
+                </div>
+              </div>
+              <p class="text-xs text-slate-600 mt-2 line-clamp-3">${escapeHtml((p.abstract || '').slice(0, 280))}${(p.abstract || '').length > 280 ? '…' : ''}</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="extract-btn rounded-md bg-slate-900 text-white text-xs font-medium px-3 py-1.5 disabled:opacity-40"
+                  data-idx="${idx}"
+                  ${p.has_pdf ? '' : 'disabled'}
+                >Extract sections</button>
+                ${p.pdf_url ? `
+                  <button
+                    type="button"
+                    class="download-btn rounded-md border border-slate-300 bg-white text-slate-800 text-xs font-medium px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+                    data-idx="${idx}"
+                  >Download PDF</button>
+                ` : ''}
+                ${p.pdf_url ? `<a class="text-xs text-indigo-600 hover:underline self-center" href="${escapeHtml(p.pdf_url)}" target="_blank" rel="noopener">Open PDF</a>` : ''}
+                ${p.url ? `<a class="text-xs text-slate-500 hover:underline self-center" href="${escapeHtml(p.url)}" target="_blank" rel="noopener">Page</a>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        resultsEl.querySelectorAll('.extract-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const paper = data.papers[Number(btn.dataset.idx)];
+            extractPaper(paper, btn);
+          });
+        });
+        resultsEl.querySelectorAll('.download-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const paper = data.papers[Number(btn.dataset.idx)];
+            downloadPaperPdf(paper, btn);
+          });
+        });
+      } catch (err) {
+        resultsEl.innerHTML = `<p class="text-rose-700 text-sm">Search failed: ${escapeHtml(err.message || err)}</p>`;
+        setStatus('search failed');
+      }
+    });
+
+    function downloadPaperPdf(paper, btn) {
+      if (!paper?.pdf_url) return;
+      const url = new URL(`${API_BASE}/paper-sections/download`);
+      url.searchParams.set('url', paper.pdf_url);
+      if (paper.title) url.searchParams.set('filename', paper.title);
+      const label = btn.textContent;
+      btn.textContent = 'Downloading…';
+      btn.disabled = true;
+      const a = document.createElement('a');
+      a.href = url.toString();
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => {
+        btn.textContent = label;
+        btn.disabled = false;
+      }, 800);
+      setStatus(`download started for ${paper.id || 'paper'}`);
+    }
+
+    async function extractPaper(paper, btn) {
+      const label = btn.textContent;
+      btn.textContent = 'Extracting…';
+      btn.disabled = true;
+      sectionsView.innerHTML = '<p class="text-slate-500">Downloading PDF and splitting sections…</p>';
+      textTemplate.textContent = '';
+      warningsEl.classList.add('hidden');
+      copyBtn.classList.add('hidden');
+      setStatus(`extracting ${paper.id}…`);
+      try {
+        const res = await fetch(`${API_BASE}/paper-sections/extract`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pdf_url: paper.pdf_url,
+            title: paper.title,
+            paper_id: paper.id,
+            abstract: paper.abstract || '',
+          }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        renderExtract(data);
+        setStatus(`extracted ${data.full_text_chars || 0} chars`);
+      } catch (err) {
+        sectionsView.innerHTML = `<p class="text-red-600">Extract failed: ${escapeHtml(err.message || err)}</p>`;
+        setStatus('extract failed');
+      } finally {
+        btn.textContent = label;
+        btn.disabled = !paper.has_pdf;
+      }
+    }
+
+    function renderExtract(data) {
+      lastTemplate = data.text_template || '';
+      textTemplate.textContent = lastTemplate;
+      copyBtn.classList.toggle('hidden', !lastTemplate);
+
+      if (data.warnings && data.warnings.length) {
+        warningsEl.classList.remove('hidden');
+        warningsEl.innerHTML = '<strong>Warnings:</strong> ' + data.warnings.map(escapeHtml).join(' · ');
+      } else {
+        warningsEl.classList.add('hidden');
+      }
+
+      const items = (data.section_items && data.section_items.length)
+        ? data.section_items
+        : (data.section_order || []).map((key) => ({
+            key,
+            heading: (data.section_headings && data.section_headings[key]) || key,
+            body: (data.sections && data.sections[key]) || '',
+          }));
+
+      if (!items.length) {
+        sectionsView.innerHTML = '<p class="text-slate-500">No sections detected — open Text template for FULL TEXT.</p>';
+        return;
+      }
+
+      const count = `<p class="text-xs text-slate-500 mb-2">${items.length} sections · ${data.full_text_chars || 0} chars full text</p>`;
+      sectionsView.innerHTML = count + items.map((item) => {
+        const body = (item.body || '').trim();
+        if (!body) return '';
+        const label = item.heading || item.key || 'Section';
+        return `
+          <div class="section-block border border-slate-200 rounded-lg overflow-hidden">
+            <h3 class="bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-600 border-b border-slate-200">${escapeHtml(label)}</h3>
+            <pre class="template px-3 py-2 text-slate-800 max-h-96 overflow-auto">${escapeHtml(body)}</pre>
+          </div>
+        `;
+      }).join('');
+    }
+
+    copyBtn.addEventListener('click', async () => {
+      if (!lastTemplate) return;
+      try {
+        await navigator.clipboard.writeText(lastTemplate);
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy text template'; }, 1200);
+      } catch {
+        copyBtn.textContent = 'Copy failed';
+      }
+    });
+  </script>
+</body>
+</html>

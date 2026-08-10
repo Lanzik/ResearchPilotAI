@@ -14,11 +14,19 @@ from app.schemas.collections import (
     CollectionDetailResponse,
     CollectionResponse,
     CreateCollectionRequest,
+    ExtractSectionsResponse,
     MetadataResponse,
+    PaperSectionsStatus,
     SynthesizeRequest,
     SynthesizeResponse,
+    UpdatePaperSectionsRequest,
+    UpdatePaperSectionsResponse,
 )
-from app.services.collection_store import CollectionStore, collection_store
+from app.services.collection_sections import (
+    apply_selected_section_keys,
+    extract_sections_for_collection,
+)
+from app.services.collection_store import CollectionStore, collection_store, paper_match_id
 from app.services.metadata_extractor import extract_collection_metadata
 
 router = APIRouter(prefix="/collections", tags=["collections"])
@@ -37,6 +45,19 @@ def _get_collection_or_404(store: CollectionStore, collection_id: str):
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
     return collection
+
+
+def _paper_status(paper: dict) -> PaperSectionsStatus:
+    items = paper.get("section_items") or []
+    return PaperSectionsStatus(
+        paper_id=paper_match_id(paper),
+        title=paper.get("title") or "",
+        sections_status=paper.get("sections_status") or "pending",
+        sections_error=paper.get("sections_error"),
+        sections_warnings=list(paper.get("sections_warnings") or []),
+        selected_section_keys=list(paper.get("selected_section_keys") or []),
+        section_count=len(items),
+    )
 
 
 @router.post("", response_model=CollectionResponse)
@@ -77,6 +98,44 @@ def get_collection_metadata(
         collection_id=collection.id,
         records=extract_collection_metadata(collection.papers),
     )
+
+
+@router.post("/{collection_id}/extract-sections", response_model=ExtractSectionsResponse)
+def extract_collection_sections(
+    collection_id: str,
+    store: CollectionStore = Depends(get_collection_store),
+) -> ExtractSectionsResponse:
+    """Download PDFs and split sections; default-select abstract + conclusion."""
+    collection = _get_collection_or_404(store, collection_id)
+    updated = extract_sections_for_collection(collection.papers)
+    store.replace_papers(collection_id, updated)
+    return ExtractSectionsResponse(
+        collection_id=collection.id,
+        papers=updated,
+        statuses=[_paper_status(p) for p in updated],
+    )
+
+
+@router.patch("/{collection_id}/sections", response_model=UpdatePaperSectionsResponse)
+def update_paper_sections(
+    collection_id: str,
+    request: UpdatePaperSectionsRequest,
+    store: CollectionStore = Depends(get_collection_store),
+) -> UpdatePaperSectionsResponse:
+    """Save which section keys are imported for synthesis/chat."""
+    _get_collection_or_404(store, collection_id)
+    index = store.find_paper_index(collection_id, request.paper_id)
+    if index is None:
+        raise HTTPException(status_code=404, detail="Paper not found in collection")
+    collection = store.get(collection_id)
+    assert collection is not None
+    paper = collection.papers[index]
+    try:
+        updated = apply_selected_section_keys(paper, request.selected_section_keys)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    store.update_paper(collection_id, request.paper_id, updated)
+    return UpdatePaperSectionsResponse(collection_id=collection_id, paper=updated)
 
 
 @router.post("/{collection_id}/synthesize", response_model=SynthesizeResponse)

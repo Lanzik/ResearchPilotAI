@@ -41,6 +41,24 @@ def test_discovery_service_searches_all_sources():
         assert paper.source in PaperSource
 
 
+def test_discovery_service_records_source_errors():
+    class _FailingSource(BasePaperSource):
+        name = "broken"
+
+        def search(self, query: str, max_results: int = 10) -> list[Paper]:
+            raise RuntimeError("rate limited")
+
+        def search_by_author(self, author_name: str, max_results: int = 25) -> list[Paper]:
+            raise RuntimeError("rate limited")
+
+    service = PaperDiscoveryService(sources=[_FailingSource()])
+    papers = service.search(query="anything", max_results=5)
+    assert papers == []
+    assert service.source_errors
+    assert "broken" in service.source_errors[0]
+    assert "rate limited" in service.source_errors[0]
+
+
 def test_discovery_service_deduplicates_by_title():
     source_a = _FakeSource(PaperSource.ARXIV)
     source_a.search = lambda query, max_results: [  # type: ignore[method-assign]
