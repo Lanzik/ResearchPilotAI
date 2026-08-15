@@ -506,7 +506,7 @@ mindmap
 ```mermaid
 flowchart LR
     REQ[Agent needs LLM] --> O{Ollama available?}
-    O -->|yes| OL[ChatOllama / gemma3:4b]
+    O -->|yes| OL[ChatOllama / gemma3n:e4b]
     O -->|no| K{OPENAI_API_KEY?}
     K -->|yes| OA[ChatOpenAI]
     K -->|no| F[FakeLLM]
@@ -628,7 +628,7 @@ flowchart LR
 
 ```bash
 # Local model
-ollama pull gemma3:4b && ollama serve
+ollama pull gemma3n:e4b && ollama serve
 
 # Backend
 cd backend && uv sync

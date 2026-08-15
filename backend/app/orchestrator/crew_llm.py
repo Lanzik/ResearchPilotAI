@@ -63,11 +63,19 @@ def get_crew_llm(llm: Any | None = None) -> BaseLLM | LLM:
 
     if type(llm).__name__ == "ChatOpenAI":
         model = getattr(llm, "model_name", None) or getattr(llm, "model", "gpt-4o-mini")
-        api_key = getattr(llm, "openai_api_key", None) or os.getenv("OPENAI_API_KEY")
-        return LLM(
-            model=model,
-            api_key=api_key,
-            temperature=getattr(llm, "temperature", 0.3),
+        api_key = (
+            getattr(llm, "openai_api_key", None)
+            or os.getenv("OPENROUTER_API_KEY")
+            or os.getenv("OPENAI_API_KEY")
         )
+        base_url = getattr(llm, "openai_api_base", None) or getattr(llm, "base_url", None)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "api_key": api_key,
+            "temperature": getattr(llm, "temperature", 0.3),
+        }
+        if base_url:
+            kwargs["base_url"] = str(base_url).rstrip("/")
+        return LLM(**kwargs)
 
     return LangChainCrewLLM(llm)

@@ -259,7 +259,7 @@ OLLAMA_MODEL="" uv run pytest -v
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OLLAMA_MODEL` | `gemma3:4b` | Ollama model; set `""` to disable |
+| `OLLAMA_MODEL` | `gemma3n:e4b` | Ollama model; set `""` to disable |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama URL |
 | `OPENAI_API_KEY` | — | OpenAI fallback |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |

@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from unittest.mock import patch
 
 from app.api.v1.endpoints.agents import get_author_blueprint_agent, get_iterative_research_agent
 from app.api.v1.endpoints.discovery import get_discovery_service
@@ -30,6 +31,27 @@ def test_agent_status():
     assert "llm_enabled" in data
     assert "llm_provider" in data
     assert "llm_model" in data
+    assert "available_models" in data
+    assert isinstance(data["available_models"], list)
+
+
+def test_set_agent_llm_updates_runtime_selection():
+    from app.agents.llm import clear_runtime_llm_selection
+
+    clear_runtime_llm_selection()
+    with patch("app.agents.llm.list_ollama_models", return_value=[
+        {"provider": "ollama", "model": "llama3.2"},
+        {"provider": "ollama", "model": "gemma3n:e4b"},
+    ]):
+        response = client.put(
+            "/api/v1/agents/llm",
+            json={"provider": "ollama", "model": "llama3.2"},
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["llm_model"] == "llama3.2"
+    assert data["selected"] == {"provider": "ollama", "model": "llama3.2"}
+    clear_runtime_llm_selection()
 
 
 def test_get_author_papers():

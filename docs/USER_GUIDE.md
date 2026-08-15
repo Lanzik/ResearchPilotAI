@@ -9,7 +9,7 @@ ResearchPilot helps you explore academic literature, learn an author’s writing
 ### 1. Start Ollama
 
 ```bash
-ollama pull gemma3:4b
+ollama pull gemma3n:e4b
 ollama serve
 ```
 
@@ -135,7 +135,7 @@ Results are paginated (5 per page). Collection synthesis is on demand — not au
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `OLLAMA_MODEL` | `gemma3:4b` | Ollama model for agents |
+| `OLLAMA_MODEL` | `gemma3n:e4b` | Ollama model for agents |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
 | `OPENAI_API_KEY` | — | Used if Ollama is disabled |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model when using API key |

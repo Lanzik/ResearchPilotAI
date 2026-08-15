@@ -326,7 +326,7 @@ POST /orchestrator/run { workflow: search | analyze | full }
 2. **استریم اولویت دارد** — تجربهٔ زنده در UI.  
 3. **Select-then-Analyze** — بدون سنتز اجباری بعد از جستجو.  
 4. **CrewAI پوشش می‌دهد، جایگزین نمی‌کند.**  
-5. **LLM محلی پیش‌فرض** — Ollama (مثلاً `gemma3:4b`).  
+5. **LLM محلی پیش‌فرض** — Ollama (مثلاً `gemma3n:e4b`).  
 6. **بدون پارس PDF** — فقط متادیتا و چکیده.  
 7. **ذخیرهٔ در حافظه برای MVP.**  
 8. **سبک ≠ استناد.**  
@@ -450,7 +450,7 @@ POST /orchestrator/run { workflow: search | analyze | full }
 
 ```bash
 # مدل محلی
-ollama pull gemma3:4b && ollama serve
+ollama pull gemma3n:e4b && ollama serve
 
 # بک‌اند
 cd backend && uv sync

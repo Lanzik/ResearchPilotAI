@@ -3,19 +3,22 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.agents.base import AgentContext
 from app.agents.author_blueprint_agent import AuthorBlueprintAgent
 from app.agents.iterative_research_agent import IterativeResearchAgent
-from app.agents.llm import get_llm, get_llm_status
+from app.agents.llm import get_llm, get_llm_status, set_runtime_llm_selection
 from app.schemas.agents import (
     AgentStatusResponse,
     AuthorBlueprintRequest,
     AuthorBlueprintResponse,
     IterativeResearchRequest,
     IterativeResearchResponse,
+    LlmModelOption,
+    SetLlmRequest,
+    SetLlmResponse,
 )
 from app.services.discovery_factory import build_discovery_service
 from app.services.paper_discovery import PaperDiscoveryService
@@ -31,15 +34,37 @@ def get_author_blueprint_agent() -> AuthorBlueprintAgent:
     return AuthorBlueprintAgent(discovery=PaperDiscoveryService(), llm=get_llm())
 
 
-@router.get("/status", response_model=AgentStatusResponse)
-def agent_status() -> AgentStatusResponse:
-    """Return whether a real LLM is configured."""
+def _status_payload() -> AgentStatusResponse:
     status = get_llm_status()
+    selected = status.get("selected")
     return AgentStatusResponse(
         llm_enabled=bool(status["enabled"]),
         llm_provider=status.get("provider"),
         llm_model=status.get("model"),
+        llm_source=status.get("source"),
+        available_models=[
+            LlmModelOption(**item) for item in (status.get("available_models") or [])
+        ],
+        selected=LlmModelOption(**selected) if selected else None,
     )
+
+
+@router.get("/status", response_model=AgentStatusResponse)
+def agent_status() -> AgentStatusResponse:
+    """Return whether a real LLM is configured, plus selectable models."""
+    return _status_payload()
+
+
+@router.put("/llm", response_model=SetLlmResponse)
+def set_agent_llm(request: SetLlmRequest) -> SetLlmResponse:
+    """Select the LLM model used by agents for this server process."""
+    try:
+        set_runtime_llm_selection(request.provider, request.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    payload = _status_payload()
+    return SetLlmResponse(**payload.model_dump())
 
 
 @router.post("/research/iterative", response_model=IterativeResearchResponse)

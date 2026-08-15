@@ -186,7 +186,7 @@ Whether a real LLM is configured.
 {
   "llm_enabled": true,
   "llm_provider": "ollama",
-  "llm_model": "gemma3:4b"
+  "llm_model": "gemma3n:e4b"
 }
 ```
 

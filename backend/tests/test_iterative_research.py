@@ -137,6 +137,124 @@ def test_iterative_agent_run_stream_emits_events():
     assert result["synthesis"]
 
 
+def test_parse_query_list_handles_gemma_malformed_output():
+    parse = IterativeResearchAgent._parse_query_list
+
+    assert parse(
+        '```json\n[\n  "Persian text-to-speech synthesis",\n  "Farsi TTS",\n  "Persian speech synthesis"\n]\n```'
+    ) == [
+        "Persian text-to-speech synthesis",
+        "Farsi TTS",
+        "Persian speech synthesis",
+    ]
+
+    # Incomplete JSON + SentencePiece underline leak (observed with gemma3n:e4b)
+    assert parse('```json\n[\n▁▁"Persian text-to-speech synthesis",') == [
+        "Persian text-to-speech synthesis",
+    ]
+
+    assert parse('```json\n[\n▁▁"Persian text-to-speech synthesis",\n"Farsi TTS deep learning"\n') == [
+        "Persian text-to-speech synthesis",
+        "Farsi TTS deep learning",
+    ]
+
+    assert parse('<think>planning</think>\n["neural TTS", "Persian speech synthesis"]') == [
+        "neural TTS",
+        "Persian speech synthesis",
+    ]
+
+    # Junk fence / bracket lines must never become search queries
+    junk = parse("```json\n[\nnot a real query line without quotes\n")
+    assert "```json" not in junk
+    assert "[" not in junk
+
+    # Placeholder echoes from weak models (prompt contamination)
+    assert parse('["follow-up 1", "follow-up 2", "Persian TTS evaluation"]') == [
+        "Persian TTS evaluation",
+    ]
+    assert parse('["example query 1", "query 2"]') == []
+
+
+def test_follow_up_falls_back_when_llm_echoes_placeholders():
+    class _EchoLLM:
+        def bind(self, **kwargs):
+            return self
+
+        def invoke(self, prompt):
+            class _Response:
+                content = '["follow-up 1", "follow-up 2"]'
+            return _Response()
+
+    papers = [
+        _make_paper("Neural Persian Text-to-Speech with WaveNet"),
+        _make_paper("Farsi TTS Evaluation Benchmarks"),
+    ]
+    agent = IterativeResearchAgent(llm=_EchoLLM())
+    queries = agent._generate_follow_up_queries("Persian TTS", papers, 2)
+    assert queries
+    assert all("follow-up" not in q.lower() for q in queries)
+    assert any("Persian" in q or "Farsi" in q or "TTS" in q for q in queries)
+
+
+def test_message_text_flattens_content_blocks():
+    class _Msg:
+        content = [{"type": "text", "text": '["alpha", "beta"]'}]
+
+    assert IterativeResearchAgent._message_text(_Msg()) == '["alpha", "beta"]'
+
+
+def test_plan_search_queries_uses_json_format_for_ollama_only():
+    class _Bound:
+        def invoke(self, prompt):
+            class _Response:
+                content = '["bound query one", "bound query two"]'
+            return _Response()
+
+    class _OllamaLike:
+        __name__ = "ChatOllama"
+
+        def __init__(self):
+            self.bound = None
+
+        def bind(self, **kwargs):
+            self.bound = kwargs
+            return _Bound()
+
+        def invoke(self, prompt):  # pragma: no cover
+            raise AssertionError("expected bind(format=json) path")
+
+    # type(llm).__name__ checks the class name
+    class ChatOllama(_OllamaLike):
+        pass
+
+    llm = ChatOllama()
+    agent = IterativeResearchAgent(llm=llm, initial_queries=2)
+    queries = agent._plan_search_queries("Persian TTS", 2)
+    assert llm.bound == {"format": "json"}
+    assert queries == ["bound query one", "bound query two"]
+
+
+def test_plan_search_queries_skips_json_bind_for_openrouter_style_llm():
+    class _CloudLLM:
+        def __init__(self):
+            self.bound = None
+
+        def bind(self, **kwargs):
+            self.bound = kwargs
+            return self
+
+        def invoke(self, prompt):
+            class _Response:
+                content = '["cloud query one", "cloud query two"]'
+            return _Response()
+
+    llm = _CloudLLM()
+    agent = IterativeResearchAgent(llm=llm, initial_queries=2)
+    queries = agent._plan_search_queries("Persian TTS", 2)
+    assert llm.bound is None
+    assert queries == ["cloud query one", "cloud query two"]
+
+
 def test_iterative_agent_deep_search_uses_abstracts_for_follow_ups():
     class _CaptureLLM:
         def __init__(self):

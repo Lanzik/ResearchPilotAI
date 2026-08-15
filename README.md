@@ -53,7 +53,7 @@ Polish the product shell so Research Studio, Writing Studio, and STORM Studio sh
 ### 1. Start Ollama
 
 ```bash
-ollama pull gemma3:4b
+ollama pull gemma3n:e4b
 ollama serve
 ```
 

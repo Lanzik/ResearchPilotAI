@@ -3,10 +3,32 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
+class LlmModelOption(BaseModel):
+    provider: str
+    model: str
+
+
 class AgentStatusResponse(BaseModel):
     llm_enabled: bool
     llm_provider: str | None = None
     llm_model: str | None = None
+    llm_source: str | None = None
+    available_models: list[LlmModelOption] = Field(default_factory=list)
+    selected: LlmModelOption | None = None
+
+
+class SetLlmRequest(BaseModel):
+    provider: str = Field(..., description="ollama, openai, or openrouter")
+    model: str = Field(..., min_length=1, description="Model name / tag")
+
+
+class SetLlmResponse(BaseModel):
+    llm_enabled: bool
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_source: str | None = None
+    available_models: list[LlmModelOption] = Field(default_factory=list)
+    selected: LlmModelOption | None = None
 
 
 class IterativeResearchRequest(BaseModel):

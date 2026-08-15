@@ -58,7 +58,7 @@ Abstract base. Subclasses implement `run(context) -> AgentResult`.
 
 Returns the active LLM with this priority:
 
-1. **Ollama** — if `OLLAMA_MODEL` is set or defaults to `gemma3:4b`
+1. **Ollama** — if `OLLAMA_MODEL` is set or defaults to `gemma3n:e4b`
 2. **OpenAI** — if `OPENAI_API_KEY` is set and Ollama unavailable
 3. **FakeLLM** — tests and offline fallback
 

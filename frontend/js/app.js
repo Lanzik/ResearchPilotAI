@@ -6,6 +6,7 @@ const state = {
     lastAgenticSearch: null,
     streaming: false,
     papersPage: 1,
+    papersTitleFilter: '',
     selectedPaperKeys: new Set(),
     collectionTabs: [],
     activeCollectionTabId: null,
@@ -32,6 +33,7 @@ const elements = {
     deepSearch: document.getElementById('deepSearch'),
     searchBtn: document.getElementById('searchBtn'),
     llmStatusBadge: document.getElementById('llmStatusBadge'),
+    llmModelSelect: document.getElementById('llmModelSelect'),
     tryQueries: document.querySelectorAll('.try-query'),
     sourceCheckboxes: document.querySelectorAll('.source-checkbox'),
     authorSearchInput: document.getElementById('authorSearchInput'),
@@ -165,17 +167,56 @@ function downloadPaperPdf(pdfUrl, title) {
     a.remove();
 }
 
+function getFilteredPapers() {
+    const query = (state.papersTitleFilter || '').trim().toLowerCase();
+    if (!query) return state.currentSearchResults;
+    return state.currentSearchResults.filter((paper) =>
+        String(paper.title || '').toLowerCase().includes(query)
+    );
+}
+
 function getTotalPaperPages() {
-    return Math.max(1, Math.ceil(state.currentSearchResults.length / PAPERS_PER_PAGE));
+    return Math.max(1, Math.ceil(getFilteredPapers().length / PAPERS_PER_PAGE));
 }
 
 function getPaginatedPapers() {
-    const totalPages = getTotalPaperPages();
+    const filtered = getFilteredPapers();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAPERS_PER_PAGE));
     if (state.papersPage > totalPages) {
         state.papersPage = totalPages;
     }
     const start = (state.papersPage - 1) * PAPERS_PER_PAGE;
-    return state.currentSearchResults.slice(start, start + PAPERS_PER_PAGE);
+    return filtered.slice(start, start + PAPERS_PER_PAGE);
+}
+
+function updatePapersCountLabel() {
+    const papersCount = document.getElementById('papersCount');
+    if (!papersCount) return;
+
+    const totalAll = state.currentSearchResults.length;
+    const filtered = getFilteredPapers();
+    const totalFiltered = filtered.length;
+    const totalPages = getTotalPaperPages();
+    const filterActive = Boolean((state.papersTitleFilter || '').trim());
+
+    if (!totalAll) {
+        papersCount.textContent = '';
+        return;
+    }
+
+    const scope = filterActive
+        ? `${totalFiltered} matching of ${totalAll} papers`
+        : `${totalAll} papers found`;
+
+    if (totalPages > 1 && totalFiltered > 0) {
+        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
+        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, totalFiltered);
+        papersCount.textContent = `${scope} · showing ${start}–${end}`;
+    } else if (filterActive && totalFiltered === 0) {
+        papersCount.textContent = `0 matching of ${totalAll} papers`;
+    } else {
+        papersCount.textContent = scope;
+    }
 }
 
 function getCollectionTab(tabId) {
@@ -1171,6 +1212,7 @@ function initStreamingSearchState(query) {
     state.streaming = true;
     state.currentSearchResults = [];
     state.papersPage = 1;
+    state.papersTitleFilter = '';
     state.selectedPaperKeys = new Set();
     state.lastAgenticSearch = {
         query,
@@ -1354,7 +1396,19 @@ function renderSearchResults() {
         `;
 
         elements.papersListContainer.innerHTML = `
-            <p id="papersCount" class="text-sm text-slate-600 mb-2"></p>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <p id="papersCount" class="text-sm text-slate-600"></p>
+                <label class="relative block w-full sm:w-72">
+                    <span class="sr-only">Filter papers by title</span>
+                    <input
+                        id="papersTitleFilterInput"
+                        type="search"
+                        placeholder="Search titles…"
+                        autocomplete="off"
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    >
+                </label>
+            </div>
             <div id="selectionBar" class="hidden mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <div class="flex flex-wrap items-center gap-3">
                     <span id="selectedCount" class="text-sm text-slate-700">0 selected</span>
@@ -1368,6 +1422,11 @@ function renderSearchResults() {
         `;
     }
 
+    const titleFilterInput = document.getElementById('papersTitleFilterInput');
+    if (titleFilterInput && titleFilterInput.value !== state.papersTitleFilter) {
+        titleFilterInput.value = state.papersTitleFilter;
+    }
+
     const summaryLine = document.getElementById('agentSummaryLine');
     const status = document.getElementById('agentStatus');
     const plannedSection = document.getElementById('plannedQueriesSection');
@@ -1376,18 +1435,8 @@ function renderSearchResults() {
     const searchLogList = document.getElementById('searchLogList');
     const followUpSection = document.getElementById('followUpQueriesSection');
     const followUpList = document.getElementById('followUpQueriesList');
-    const papersCount = document.getElementById('papersCount');
-
     summaryLine.textContent = `${data.total_papers || 0} unique papers · ${elements.searchInput.value.trim()}`;
-    const totalPapers = state.currentSearchResults.length;
-    const totalPages = getTotalPaperPages();
-    if (totalPages > 1) {
-        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
-        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, totalPapers);
-        papersCount.textContent = `${totalPapers} papers found · showing ${start}–${end}`;
-    } else {
-        papersCount.textContent = `${totalPapers} papers found`;
-    }
+    updatePapersCountLabel();
 
     const selectionBar = document.getElementById('selectionBar');
     const selectedCount = document.getElementById('selectedCount');
@@ -1514,9 +1563,18 @@ function clearSelectedPapers() {
 }
 
 function selectAllPapers() {
-    state.currentSearchResults.forEach(paper => state.selectedPaperKeys.add(getPaperKey(paper)));
+    getFilteredPapers().forEach(paper => state.selectedPaperKeys.add(getPaperKey(paper)));
     document.querySelectorAll('.paper-select').forEach(cb => { cb.checked = true; });
     updateSelectionUI();
+}
+
+function onPapersTitleFilterInput(event) {
+    const next = event.target.value || '';
+    if (next === state.papersTitleFilter) return;
+    state.papersTitleFilter = next;
+    state.papersPage = 1;
+    renderPapersGrid();
+    updatePapersCountLabel();
 }
 
 function getSelectedPapers() {
@@ -1529,13 +1587,7 @@ function goToPapersPage(page) {
     if (nextPage === state.papersPage) return;
     state.papersPage = nextPage;
     renderPapersGrid();
-    const papersCount = document.getElementById('papersCount');
-    if (papersCount && totalPages > 1) {
-        const total = state.currentSearchResults.length;
-        const start = (state.papersPage - 1) * PAPERS_PER_PAGE + 1;
-        const end = Math.min(state.papersPage * PAPERS_PER_PAGE, total);
-        papersCount.textContent = `${total} papers found · showing ${start}–${end}`;
-    }
+    updatePapersCountLabel();
     document.getElementById('papersGrid')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
@@ -1619,6 +1671,8 @@ function renderCollectionSectionsBlock(tab) {
             `).join('')
             : `<p class="text-xs text-slate-500">${status === 'no_pdf' ? 'No PDF URL — abstract only if available.' : 'No sections extracted yet.'}</p>`;
 
+        const bulkDisabled = !items.length || tab.sectionsLoading;
+
         return `
             <article class="border border-slate-200 rounded-xl p-4" data-paper-id="${escapeHtml(paperId)}">
                 <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
@@ -1626,7 +1680,30 @@ function renderCollectionSectionsBlock(tab) {
                         <h4 class="text-sm font-semibold text-slate-900 leading-snug">${escapeHtml(paper.title || 'Untitled')}</h4>
                         <p class="text-xs text-slate-500 mt-0.5">Status: ${escapeHtml(statusLabel)}${paper.sections_error ? ` — ${escapeHtml(paper.sections_error)}` : ''}</p>
                     </div>
-                    <div class="flex flex-wrap gap-2">
+                    <div class="flex flex-wrap gap-2 items-center">
+                        ${items.length ? `
+                            <div class="flex items-center gap-1 mr-1">
+                                <button
+                                    type="button"
+                                    class="collection-sections-bulk-btn text-xs text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                                    data-bulk-action="check"
+                                    data-tab-id="${escapeHtml(tab.tabId)}"
+                                    data-paper-id="${escapeHtml(paperId)}"
+                                    title="Check all sections"
+                                    ${bulkDisabled ? 'disabled' : ''}
+                                >All</button>
+                                <span class="text-slate-300 text-xs" aria-hidden="true">·</span>
+                                <button
+                                    type="button"
+                                    class="collection-sections-bulk-btn text-xs text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                                    data-bulk-action="uncheck"
+                                    data-tab-id="${escapeHtml(tab.tabId)}"
+                                    data-paper-id="${escapeHtml(paperId)}"
+                                    title="Uncheck all sections"
+                                    ${bulkDisabled ? 'disabled' : ''}
+                                >None</button>
+                            </div>
+                        ` : ''}
                         ${status === 'error' ? `
                             <button
                                 type="button"
@@ -1640,7 +1717,7 @@ function renderCollectionSectionsBlock(tab) {
                             data-tab-id="${escapeHtml(tab.tabId)}"
                             data-paper-id="${escapeHtml(paperId)}"
                             data-paper-index="${paperIndex}"
-                            ${!items.length || tab.sectionsLoading ? 'disabled' : ''}
+                            ${bulkDisabled ? 'disabled' : ''}
                         >Save selection</button>
                     </div>
                 </div>
@@ -1855,6 +1932,16 @@ function collectSelectedSectionKeys(tabId, paperId) {
         .filter(Boolean);
 }
 
+function setPaperSectionCheckboxes(tabId, paperId, checked) {
+    const boxes = elements.collectionTabContent?.querySelectorAll('.collection-section-cb');
+    if (!boxes) return;
+    boxes.forEach((box) => {
+        if (box.dataset.tabId === tabId && box.dataset.paperId === paperId) {
+            box.checked = checked;
+        }
+    });
+}
+
 async function savePaperSectionSelection(tabId, paperId) {
     const tab = getCollectionTab(tabId);
     if (!tab || !paperId) return;
@@ -2031,6 +2118,12 @@ async function sendCollectionChat(tabId) {
 }
 
 function bindSelectionControls() {
+    elements.papersListContainer.addEventListener('input', (event) => {
+        if (event.target.id === 'papersTitleFilterInput') {
+            onPapersTitleFilterInput(event);
+        }
+    });
+
     elements.papersListContainer.addEventListener('click', (event) => {
         const downloadBtn = event.target.closest('.download-pdf-btn');
         if (downloadBtn?.dataset.pdfUrl) {
@@ -2116,6 +2209,16 @@ function bindSelectionControls() {
             return;
         }
 
+        const sectionsBulkBtn = event.target.closest('.collection-sections-bulk-btn');
+        if (sectionsBulkBtn?.dataset.tabId && sectionsBulkBtn?.dataset.paperId && sectionsBulkBtn?.dataset.bulkAction) {
+            setPaperSectionCheckboxes(
+                sectionsBulkBtn.dataset.tabId,
+                sectionsBulkBtn.dataset.paperId,
+                sectionsBulkBtn.dataset.bulkAction === 'check'
+            );
+            return;
+        }
+
         const saveSectionsBtn = event.target.closest('.collection-save-sections-btn');
         if (saveSectionsBtn?.dataset.tabId && saveSectionsBtn?.dataset.paperId) {
             savePaperSectionSelection(saveSectionsBtn.dataset.tabId, saveSectionsBtn.dataset.paperId);
@@ -2144,28 +2247,171 @@ function bindSelectionControls() {
     });
 }
 
+const LLM_SELECTION_STORAGE_KEY = 'researchpilot.llmSelection';
+
+function llmOptionValue(provider, model) {
+    return `${provider}::${model}`;
+}
+
+function parseLlmOptionValue(value) {
+    const sep = value.indexOf('::');
+    if (sep <= 0) return null;
+    return {
+        provider: value.slice(0, sep),
+        model: value.slice(sep + 2),
+    };
+}
+
+function readStoredLlmSelection() {
+    try {
+        const raw = localStorage.getItem(LLM_SELECTION_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed?.provider && parsed?.model) return parsed;
+    } catch {
+        /* ignore */
+    }
+    return null;
+}
+
+function storeLlmSelection(provider, model) {
+    try {
+        localStorage.setItem(
+            LLM_SELECTION_STORAGE_KEY,
+            JSON.stringify({ provider, model })
+        );
+    } catch {
+        /* ignore */
+    }
+}
+
+function applyLlmStatusBadges(data) {
+    const badges = [elements.llmStatusBadge, elements.stormLlmBadge].filter(Boolean);
+    badges.forEach((badge) => {
+        if (data.llm_enabled) {
+            badge.textContent = `${data.llm_provider || 'LLM'}: ${data.llm_model || 'ready'}`;
+            badge.className = 'text-xs px-2.5 py-1 rounded-md bg-green-50 text-green-700 whitespace-nowrap';
+        } else {
+            badge.textContent = 'No LLM — pull an Ollama model';
+            badge.className = 'text-xs px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 whitespace-nowrap';
+        }
+    });
+}
+
+function populateLlmModelSelect(data) {
+    const select = elements.llmModelSelect;
+    if (!select) return;
+
+    const models = Array.isArray(data.available_models) ? data.available_models : [];
+    const currentProvider = data.llm_provider || data.selected?.provider || '';
+    const currentModel = data.llm_model || data.selected?.model || '';
+    const currentValue = currentProvider && currentModel
+        ? llmOptionValue(currentProvider, currentModel)
+        : '';
+
+    if (!models.length) {
+        select.innerHTML = '<option value="">No models found</option>';
+        select.disabled = true;
+        return;
+    }
+
+    const seen = new Set();
+    const options = models.map((item) => {
+        const value = llmOptionValue(item.provider, item.model);
+        seen.add(value);
+        const label = item.provider === 'openai'
+            ? `OpenAI · ${item.model}`
+            : item.provider === 'openrouter'
+                ? `OpenRouter · ${item.model}`
+                : `Ollama · ${item.model}`;
+        return `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+    });
+
+    if (currentValue && !seen.has(currentValue)) {
+        options.unshift(
+            `<option value="${escapeHtml(currentValue)}">${escapeHtml(`${currentProvider}: ${currentModel}`)}</option>`
+        );
+    }
+
+    select.innerHTML = options.join('');
+    select.disabled = false;
+    if (currentValue) {
+        select.value = currentValue;
+    }
+}
+
+async function setLlmModel(provider, model) {
+    const response = await fetch(`${API_BASE_URL}/api/v1/agents/llm`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, model }),
+    });
+    if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(detail || `HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    storeLlmSelection(provider, model);
+    applyLlmStatusBadges(data);
+    populateLlmModelSelect(data);
+    return data;
+}
+
 async function loadLlmStatus() {
     const badges = [elements.llmStatusBadge, elements.stormLlmBadge].filter(Boolean);
-    if (!badges.length) return;
+    if (!badges.length && !elements.llmModelSelect) return;
     try {
         const response = await fetch(`${API_BASE_URL}/api/v1/agents/status`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        badges.forEach((badge) => {
-            if (data.llm_enabled) {
-                badge.textContent = `${data.llm_provider || 'LLM'}: ${data.llm_model || 'ready'}`;
-                badge.className = 'text-xs px-2.5 py-1 rounded-md bg-green-50 text-green-700 whitespace-nowrap';
-            } else {
-                badge.textContent = 'No LLM — set OLLAMA_MODEL';
-                badge.className = 'text-xs px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 whitespace-nowrap';
+        let data = await response.json();
+
+        const stored = readStoredLlmSelection();
+        const available = data.available_models || [];
+        if (stored?.provider && stored?.model) {
+            const match = available.some(
+                (item) => item.provider === stored.provider && item.model === stored.model
+            );
+            const already =
+                data.selected?.provider === stored.provider
+                && data.selected?.model === stored.model;
+            if (match && !already) {
+                try {
+                    data = await setLlmModel(stored.provider, stored.model);
+                } catch {
+                    /* keep server status if restore fails */
+                }
             }
-        });
+        }
+
+        applyLlmStatusBadges(data);
+        populateLlmModelSelect(data);
     } catch {
         badges.forEach((badge) => {
             badge.textContent = 'Backend offline';
             badge.className = 'text-xs px-2.5 py-1 rounded-md bg-red-50 text-red-700 whitespace-nowrap';
         });
+        if (elements.llmModelSelect) {
+            elements.llmModelSelect.innerHTML = '<option value="">Backend offline</option>';
+            elements.llmModelSelect.disabled = true;
+        }
     }
+}
+
+function bindLlmModelSelect() {
+    elements.llmModelSelect?.addEventListener('change', async (event) => {
+        const parsed = parseLlmOptionValue(event.target.value);
+        if (!parsed) return;
+        const select = elements.llmModelSelect;
+        select.disabled = true;
+        try {
+            await setLlmModel(parsed.provider, parsed.model);
+        } catch (err) {
+            alert(err.message || 'Failed to switch model.');
+            await loadLlmStatus();
+        } finally {
+            if (select && select.options.length) select.disabled = false;
+        }
+    });
 }
 
 function setStormProgress(message) {
@@ -3169,6 +3415,7 @@ renderCollectionWorkspace();
 updateStyleBlueprintVisibility();
 loadSources();
 loadLlmStatus();
+bindLlmModelSelect();
 bindSelectionControls();
 bindSidebarUX();
 applyAsideSectionVisibility();

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -11,6 +12,27 @@ from app.models.paper import Paper
 from app.services.paper_discovery import PaperDiscoveryService
 
 logger = logging.getLogger(__name__)
+
+# SentencePiece underline token sometimes leaks into small-model outputs (e.g. gemma).
+_SENTENCEPIECE_UNDERSCORE = "\u2581"
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
+_QUOTED_STRING_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_JUNK_QUERY_RE = re.compile(
+    r"^(?:```[\w]*|json|[\[\]{},]+|</?think>?)$",
+    re.IGNORECASE,
+)
+# Small models often echo placeholder examples from the prompt.
+_PLACEHOLDER_QUERY_RE = re.compile(
+    r"^(?:"
+    r"follow[\s_-]*up(?:\s*quer(?:y|ies))?[\s_-]*\d*"
+    r"|example(?:\s*quer(?:y|ies))?[\s_-]*\d*"
+    r"|quer(?:y|ies)[\s_-]*\d+"
+    r"|search[\s_-]*quer(?:y|ies)?[\s_-]*\d*"
+    r"|placeholder[\s_-]*\d*"
+    r")$",
+    re.IGNORECASE,
+)
 
 
 class IterativeResearchAgent(BaseAgent):
@@ -219,17 +241,19 @@ class IterativeResearchAgent(BaseAgent):
             "- Do NOT paste the full question as a single keyword string.\n"
             "- Prefer short topic/method phrases that match titles and abstracts.\n"
             "- Cover complementary angles (core topic, methods, applications).\n"
-            "- Return ONLY a JSON array of strings.\n\n"
+            "- Each string must be a real searchable topic phrase, never a label "
+            'like "query 1" or "example query".\n'
+            "- Respond with JSON only: a top-level array of strings "
+            '(e.g. ["topic phrase", "method phrase"]). No markdown.\n\n'
             f"Research question: {research_question}"
         )
 
         try:
-            response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, "content") else str(response)
+            content = self._invoke_text(prompt, prefer_json=True)
             queries = self._parse_query_list(content)
-            queries = [q.strip() for q in queries if isinstance(q, str) and q.strip()]
             if queries:
                 return queries[:count]
+            logger.warning("Query planner returned no usable queries; raw=%r", content[:300])
         except Exception as exc:
             logger.warning("Failed to plan search queries: %s", exc)
 
@@ -259,46 +283,203 @@ class IterativeResearchAgent(BaseAgent):
             )
             context_label = "You found these papers and abstracts"
             guidance = (
-                "Use both the titles and abstracts to suggest more targeted follow-up queries. "
+                "Use both the titles and abstracts to invent more targeted follow-up "
+                "topic phrases. "
             )
         else:
             paper_context = "\n".join(f"- {p.title}" for p in papers[:8])
             context_label = "You found these papers"
-            guidance = "Use the titles to suggest concise follow-up queries. "
+            guidance = "Use the titles to invent concise follow-up topic phrases. "
 
         prompt = (
             f"You are researching: '{original_query}'.\n\n"
             f"{context_label}:\n{paper_context}\n\n"
             f"Suggest {count} concise follow-up search queries that would "
-            f"{guidance}uncover complementary or more recent work. Return only a JSON array of strings, "
-            'for example: ["query 1", "query 2"].'
+            f"{guidance}uncover complementary or more recent work.\n"
+            "Each item must be a real academic search phrase derived from the topic "
+            'and papers — never labels such as "follow-up 1" or "query 2".\n'
+            'Respond with JSON only: a top-level array of strings. No markdown.'
         )
 
         try:
-            response = self.llm.invoke(prompt)
-            content = response.content if hasattr(response, "content") else str(response)
-            return self._parse_query_list(content)[:count]
+            content = self._invoke_text(prompt, prefer_json=True)
+            queries = self._parse_query_list(content)[:count]
+            if queries:
+                return queries
+            logger.warning(
+                "Follow-up planner returned no usable queries; raw=%r",
+                content[:300],
+            )
         except Exception as exc:
             logger.warning("Failed to generate follow-up queries: %s", exc)
-            return []
+
+        return self._fallback_follow_up_queries(original_query, papers, count)
 
     @staticmethod
-    def _parse_query_list(text: str) -> list[str]:
-        text = text.strip()
-        if "[" in text and "]" in text:
-            start = text.index("[")
-            end = text.rindex("]") + 1
-            try:
-                parsed = json.loads(text[start:end])
-                if isinstance(parsed, list):
-                    return [str(item).strip() for item in parsed if str(item).strip()]
-            except json.JSONDecodeError:
-                pass
-        return [
-            line.strip("- *1234567890. ")
-            for line in text.splitlines()
-            if line.strip() and not line.strip().startswith("{")
+    def _fallback_follow_up_queries(
+        original_query: str,
+        papers: list[Paper],
+        count: int,
+    ) -> list[str]:
+        """Heuristic follow-ups when the LLM echoes placeholders or fails."""
+        seeds: list[str] = []
+        for paper in papers[:6]:
+            title = " ".join(str(paper.title or "").split())
+            if not title:
+                continue
+            # Keep a short distinctive phrase from the title.
+            words = [w for w in re.split(r"[^\w]+", title) if len(w) > 2][:6]
+            if words:
+                seeds.append(" ".join(words))
+
+        base = " ".join(str(original_query or "").split())
+        candidates = [
+            f"{base} survey" if base else "",
+            f"{base} evaluation" if base else "",
+            *seeds,
         ]
+        return IterativeResearchAgent._normalize_queries(candidates)[:count]
+    def _invoke_text(self, prompt: str, *, prefer_json: bool = False) -> str:
+        """Invoke the LLM and normalize message content to plain text."""
+        llm = self.llm
+        # Ollama supports format=json. OpenRouter/OpenAI often hang or ignore it
+        # on reasoning models, so keep JSON as a prompt instruction only there.
+        if prefer_json and type(llm).__name__ == "ChatOllama":
+            bind = getattr(llm, "bind", None)
+            if callable(bind):
+                try:
+                    llm = bind(format="json")
+                except Exception:
+                    llm = self.llm
+
+        response = llm.invoke(prompt)
+        return self._message_text(response)
+
+    @staticmethod
+    def _message_text(response: Any) -> str:
+        content = response.content if hasattr(response, "content") else response
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for part in content:
+                if isinstance(part, str):
+                    parts.append(part)
+                elif isinstance(part, dict):
+                    text = part.get("text")
+                    if isinstance(text, str):
+                        parts.append(text)
+                else:
+                    text = getattr(part, "text", None)
+                    if isinstance(text, str):
+                        parts.append(text)
+            return "\n".join(parts)
+        return str(content or "")
+
+    @classmethod
+    def _parse_query_list(cls, text: str) -> list[str]:
+        """Parse LLM output into search queries; tolerate gemma-style malformed JSON."""
+        cleaned = cls._preprocess_llm_json_text(text)
+        candidates: list[str] = []
+
+        for blob in cls._json_array_candidates(cleaned):
+            parsed = cls._loads_query_array(blob)
+            if parsed:
+                candidates = parsed
+                break
+
+        if not candidates:
+            candidates = cls._extract_quoted_queries(cleaned)
+
+        if not candidates:
+            candidates = [
+                cls._clean_query(line)
+                for line in cleaned.splitlines()
+                if line.strip() and not line.strip().startswith("{")
+            ]
+
+        return cls._normalize_queries(candidates)
+
+    @staticmethod
+    def _preprocess_llm_json_text(text: str) -> str:
+        cleaned = str(text or "").strip()
+        cleaned = _THINK_BLOCK_RE.sub("", cleaned)
+        cleaned = cleaned.replace(_SENTENCEPIECE_UNDERSCORE, "")
+        fence = _FENCE_RE.search(cleaned)
+        if fence:
+            cleaned = fence.group(1).strip()
+        return cleaned.strip()
+
+    @staticmethod
+    def _json_array_candidates(text: str) -> list[str]:
+        if "[" not in text:
+            return [text] if text else []
+
+        start = text.index("[")
+        blobs = [text[start:]]
+        if "]" in text[start:]:
+            blobs.insert(0, text[start : text.rindex("]") + 1])
+
+        # Incomplete arrays from small models often omit the closing bracket.
+        repaired: list[str] = []
+        for blob in blobs:
+            stripped = blob.rstrip()
+            if stripped.startswith("[") and not stripped.endswith("]"):
+                repaired.append(stripped + "]")
+        return blobs + repaired
+
+    @staticmethod
+    def _loads_query_array(blob: str) -> list[str] | None:
+        try:
+            parsed = json.loads(blob)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(parsed, list):
+            return [str(item) for item in parsed]
+        if isinstance(parsed, dict):
+            for key in ("queries", "search_queries", "items"):
+                value = parsed.get(key)
+                if isinstance(value, list):
+                    return [str(item) for item in value]
+        return None
+
+    @staticmethod
+    def _extract_quoted_queries(text: str) -> list[str]:
+        return [match.group(1) for match in _QUOTED_STRING_RE.finditer(text)]
+
+    @classmethod
+    def _normalize_queries(cls, queries: list[str]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw in queries:
+            query = cls._clean_query(raw)
+            if not query or _JUNK_QUERY_RE.match(query):
+                continue
+            if _PLACEHOLDER_QUERY_RE.match(query):
+                continue
+            if len(query) < 3:
+                continue
+            key = " ".join(query.lower().split())
+            if key in seen:
+                continue
+            seen.add(key)
+            normalized.append(query)
+        return normalized
+
+    @staticmethod
+    def _clean_query(value: str) -> str:
+        query = str(value or "").strip()
+        query = query.replace(_SENTENCEPIECE_UNDERSCORE, "")
+        query = query.strip("`").strip()
+        query = query.strip(",").strip()
+        if (query.startswith('"') and query.endswith('"')) or (
+            query.startswith("'") and query.endswith("'")
+        ):
+            query = query[1:-1].strip()
+        query = query.strip("-* ").strip()
+        # Drop leftover list bullets like "1. topic"
+        query = re.sub(r"^\d+\.\s*", "", query)
+        return " ".join(query.split())
 
     @staticmethod
     def _deduplicate(papers: list[Paper]) -> list[Paper]:
