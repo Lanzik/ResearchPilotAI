@@ -64,6 +64,26 @@ def test_get_llm_returns_openai_when_key_present():
     assert type(llm).__name__ == "ChatOpenAI"
 
 
+def test_get_llm_uses_openai_base_url():
+    with patch.dict(
+        os.environ,
+        {
+            "OPENAI_API_KEY": "test-key",
+            "OPENAI_BASE_URL": "https://ai.pardiscloud.com/v1",
+            "OPENAI_MODEL": "gpt-4o-mini",
+            "OPENROUTER_API_KEY": "",
+            "LLM_PROVIDER": "openai",
+            "OLLAMA_MODEL": "",
+        },
+        clear=False,
+    ):
+        llm = get_llm()
+    assert type(llm).__name__ == "ChatOpenAI"
+    base = getattr(llm, "openai_api_base", None) or getattr(llm, "base_url", None)
+    assert str(base).rstrip("/") == "https://ai.pardiscloud.com/v1"
+    assert getattr(llm, "max_tokens", None) == 1024
+
+
 def test_get_llm_returns_openrouter_when_configured():
     with patch.dict(
         os.environ,
@@ -185,3 +205,22 @@ def test_openrouter_models_listed_when_key_set():
     # Ollama remains choosable even when cloud is configured / Ollama is down
     assert {"provider": "ollama", "model": DEFAULT_OLLAMA_MODEL} in models
     assert {"provider": "ollama", "model": "gemma3:4b"} in models
+
+
+def test_openai_models_listed_when_key_set():
+    with patch.dict(
+        os.environ,
+        {
+            "OPENAI_API_KEY": "test-key",
+            "OPENAI_MODELS": "KubeAI/glm-52-chat,KubeAI/deepseek-v4-flash-0731",
+            "OPENAI_MODEL": "KubeAI/glm-52-chat",
+            "OPENROUTER_API_KEY": "",
+            "OLLAMA_MODEL": "",
+        },
+        clear=False,
+    ):
+        with patch("app.agents.llm.list_ollama_models", return_value=[]):
+            status = get_llm_status()
+    models = status["available_models"]
+    assert {"provider": "openai", "model": "KubeAI/glm-52-chat"} in models
+    assert {"provider": "openai", "model": "KubeAI/deepseek-v4-flash-0731"} in models

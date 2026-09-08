@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 # SentencePiece underline token sometimes leaks into small-model outputs (e.g. gemma).
 _SENTENCEPIECE_UNDERSCORE = "\u2581"
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_THINK_OPEN_RE = re.compile(r"<think\b[^>]*>", re.IGNORECASE)
+_REASONING_BLOCK_RE = re.compile(
+    r"<(?:reasoning|redacted_reasoning|thought)\b[^>]*>.*?</(?:reasoning|redacted_reasoning|thought)>",
+    re.DOTALL | re.IGNORECASE,
+)
 _FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
 _QUOTED_STRING_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _JUNK_QUERY_RE = re.compile(
@@ -30,8 +35,47 @@ _PLACEHOLDER_QUERY_RE = re.compile(
     r"|quer(?:y|ies)[\s_-]*\d+"
     r"|search[\s_-]*quer(?:y|ies)?[\s_-]*\d*"
     r"|placeholder[\s_-]*\d*"
+    r"|topic phrase"
+    r"|method phrase"
     r")$",
     re.IGNORECASE,
+)
+# Strip question fluff when building heuristic academic search phrases.
+_QUERY_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "about",
+        "can",
+        "do",
+        "does",
+        "find",
+        "for",
+        "how",
+        "in",
+        "is",
+        "me",
+        "of",
+        "on",
+        "or",
+        "paper",
+        "papers",
+        "please",
+        "research",
+        "studies",
+        "study",
+        "the",
+        "to",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "with",
+    }
 )
 
 
@@ -243,6 +287,7 @@ class IterativeResearchAgent(BaseAgent):
             "- Cover complementary angles (core topic, methods, applications).\n"
             "- Each string must be a real searchable topic phrase, never a label "
             'like "query 1" or "example query".\n'
+            "- Do not include chain-of-thought or explanations.\n"
             "- Respond with JSON only: a top-level array of strings "
             '(e.g. ["topic phrase", "method phrase"]). No markdown.\n\n'
             f"Research question: {research_question}"
@@ -251,13 +296,94 @@ class IterativeResearchAgent(BaseAgent):
         try:
             content = self._invoke_text(prompt, prefer_json=True)
             queries = self._parse_query_list(content)
-            if queries:
+            if queries and not self._queries_are_weak(queries, research_question, count):
                 return queries[:count]
+            if queries:
+                logger.warning(
+                    "Query planner returned weak queries; using heuristic mix. raw=%r",
+                    content[:300],
+                )
+                return self._merge_planned_queries(queries, research_question, count)
             logger.warning("Query planner returned no usable queries; raw=%r", content[:300])
         except Exception as exc:
             logger.warning("Failed to plan search queries: %s", exc)
 
-        return [research_question]
+        return self._fallback_plan_queries(research_question, count)
+
+    @classmethod
+    def _queries_are_weak(
+        cls,
+        queries: list[str],
+        research_question: str,
+        count: int,
+    ) -> bool:
+        """Detect planner outputs that are little better than the raw question."""
+        if not queries:
+            return True
+        if any(cls._is_raw_question_echo(q, research_question) for q in queries):
+            # Only the long question echo and nothing short/useful.
+            useful = [q for q in queries if not cls._is_raw_question_echo(q, research_question)]
+            if not useful:
+                return True
+            if count > 1 and len(useful) < min(2, count):
+                return True
+        return False
+
+    @classmethod
+    def _is_raw_question_echo(cls, query: str, research_question: str) -> bool:
+        q = " ".join(str(query or "").split()).lower()
+        rq = " ".join(str(research_question or "").split()).lower()
+        if not q or not rq:
+            return False
+        if q == rq:
+            return True
+        return len(q) > 80 and (q in rq or rq in q)
+
+    @classmethod
+    def _merge_planned_queries(
+        cls,
+        queries: list[str],
+        research_question: str,
+        count: int,
+    ) -> list[str]:
+        useful = [q for q in queries if not cls._is_raw_question_echo(q, research_question)]
+        merged = cls._normalize_queries(
+            [*useful, *cls._fallback_plan_queries(research_question, count)]
+        )
+        return merged[:count] or cls._fallback_plan_queries(research_question, count)
+
+    @classmethod
+    def _fallback_plan_queries(cls, research_question: str, count: int) -> list[str]:
+        """Heuristic academic phrases when the cloud LLM times out or returns junk."""
+        raw = " ".join(str(research_question or "").split())
+        if not raw:
+            return []
+
+        quoted = [
+            cls._clean_query(match.group(1))
+            for match in _QUOTED_STRING_RE.finditer(raw)
+        ]
+        words = [
+            token
+            for token in re.split(r"[^\w]+", raw)
+            if token and token.lower() not in _QUERY_STOPWORDS and len(token) > 1
+        ]
+        short = " ".join(words[:5])
+        core = " ".join(words[:8])
+        candidates = [
+            short,
+            core,
+            f"{short} survey" if short else "",
+            f"{short} methods" if short else "",
+            f"{short} evaluation" if short else "",
+            *quoted,
+        ]
+        planned = cls._normalize_queries(candidates)
+        if planned:
+            return planned[:count]
+        # Last resort: truncated raw question, not the full dump when very long.
+        truncated = " ".join(raw.split()[:10])
+        return cls._normalize_queries([truncated or raw])[:count]
 
     def _generate_follow_up_queries(
         self,
@@ -342,8 +468,9 @@ class IterativeResearchAgent(BaseAgent):
     def _invoke_text(self, prompt: str, *, prefer_json: bool = False) -> str:
         """Invoke the LLM and normalize message content to plain text."""
         llm = self.llm
-        # Ollama supports format=json. OpenRouter/OpenAI often hang or ignore it
-        # on reasoning models, so keep JSON as a prompt instruction only there.
+        # Ollama supports format=json. OpenAI-compatible gateways (Pardis, etc.)
+        # often hang or ignore response_format on reasoning models, so keep JSON
+        # as a prompt instruction only for those providers.
         if prefer_json and type(llm).__name__ == "ChatOllama":
             bind = getattr(llm, "bind", None)
             if callable(bind):
@@ -365,14 +492,22 @@ class IterativeResearchAgent(BaseAgent):
             for part in content:
                 if isinstance(part, str):
                     parts.append(part)
-                elif isinstance(part, dict):
+                    continue
+                if isinstance(part, dict):
+                    # Prefer final answer text over reasoning/thinking blocks.
+                    part_type = str(part.get("type") or "").lower()
+                    if part_type in {"reasoning", "thinking", "thought"}:
+                        continue
                     text = part.get("text")
                     if isinstance(text, str):
                         parts.append(text)
-                else:
-                    text = getattr(part, "text", None)
-                    if isinstance(text, str):
-                        parts.append(text)
+                    continue
+                part_type = str(getattr(part, "type", "") or "").lower()
+                if part_type in {"reasoning", "thinking", "thought"}:
+                    continue
+                text = getattr(part, "text", None)
+                if isinstance(text, str):
+                    parts.append(text)
             return "\n".join(parts)
         return str(content or "")
 
@@ -387,6 +522,12 @@ class IterativeResearchAgent(BaseAgent):
             if parsed:
                 candidates = parsed
                 break
+
+        if not candidates:
+            # Some cloud models return {"queries": [...]} without a top-level array.
+            parsed_obj = cls._loads_query_array(cleaned)
+            if parsed_obj:
+                candidates = parsed_obj
 
         if not candidates:
             candidates = cls._extract_quoted_queries(cleaned)
@@ -404,10 +545,30 @@ class IterativeResearchAgent(BaseAgent):
     def _preprocess_llm_json_text(text: str) -> str:
         cleaned = str(text or "").strip()
         cleaned = _THINK_BLOCK_RE.sub("", cleaned)
+        cleaned = _REASONING_BLOCK_RE.sub("", cleaned)
+        # Unclosed <think> blocks: drop opener + prose, keep trailing JSON.
+        open_think = _THINK_OPEN_RE.search(cleaned)
+        if open_think:
+            tail = cleaned[open_think.end():]
+            json_at = min(
+                (idx for idx in (tail.find("["), tail.find("{")) if idx >= 0),
+                default=None,
+            )
+            if json_at is None:
+                cleaned = cleaned[: open_think.start()]
+            else:
+                cleaned = cleaned[: open_think.start()] + tail[json_at:]
         cleaned = cleaned.replace(_SENTENCEPIECE_UNDERSCORE, "")
         fence = _FENCE_RE.search(cleaned)
         if fence:
             cleaned = fence.group(1).strip()
+        cleaned = cleaned.strip()
+        # Keep from the first JSON value if prose precedes it.
+        for marker in ("[", "{"):
+            idx = cleaned.find(marker)
+            if idx > 0:
+                cleaned = cleaned[idx:]
+                break
         return cleaned.strip()
 
     @staticmethod

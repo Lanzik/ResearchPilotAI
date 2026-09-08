@@ -255,6 +255,67 @@ def test_plan_search_queries_skips_json_bind_for_openrouter_style_llm():
     assert queries == ["cloud query one", "cloud query two"]
 
 
+def test_plan_search_queries_falls_back_on_timeout():
+    class _TimeoutLLM:
+        def invoke(self, prompt):
+            raise TimeoutError("Request timed out.")
+
+    question = (
+        "What are the latest deep learning methods for Persian text-to-speech "
+        "synthesis and how do they compare on naturalness?"
+    )
+    agent = IterativeResearchAgent(llm=_TimeoutLLM(), initial_queries=3)
+    queries = agent._plan_search_queries(question, 3)
+    assert len(queries) >= 2
+    assert all(q != question for q in queries)
+    assert all(len(q) < len(question) for q in queries)
+    assert any("Persian" in q or "TTS" in q or "speech" in q.lower() for q in queries)
+
+
+def test_plan_search_queries_replaces_weak_full_question_echo():
+    class _EchoLLM:
+        def invoke(self, prompt):
+            class _Response:
+                content = (
+                    '["What are the latest deep learning methods for Persian '
+                    'text-to-speech synthesis and how do they compare on naturalness?"]'
+                )
+            return _Response()
+
+    question = (
+        "What are the latest deep learning methods for Persian text-to-speech "
+        "synthesis and how do they compare on naturalness?"
+    )
+    agent = IterativeResearchAgent(llm=_EchoLLM(), initial_queries=3)
+    queries = agent._plan_search_queries(question, 3)
+    assert len(queries) >= 2
+    assert question not in queries
+
+
+def test_parse_query_list_handles_reasoning_and_object_wrappers():
+    parse = IterativeResearchAgent._parse_query_list
+
+    assert parse(
+        '<think>I should plan carefully and list topics</think>\n'
+        'Here are queries:\n{"queries": ["Persian TTS", "neural speech synthesis"]}'
+    ) == ["Persian TTS", "neural speech synthesis"]
+
+    assert parse(
+        "<think>unclosed reasoning without end\n"
+        '["Farsi text to speech", "Persian TTS evaluation"]'
+    ) == ["Farsi text to speech", "Persian TTS evaluation"]
+
+
+def test_message_text_skips_reasoning_blocks():
+    class _Msg:
+        content = [
+            {"type": "reasoning", "text": "long chain of thought"},
+            {"type": "text", "text": '["alpha", "beta"]'},
+        ]
+
+    assert IterativeResearchAgent._message_text(_Msg()) == '["alpha", "beta"]'
+
+
 def test_iterative_agent_deep_search_uses_abstracts_for_follow_ups():
     class _CaptureLLM:
         def __init__(self):

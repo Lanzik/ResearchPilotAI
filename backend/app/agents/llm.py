@@ -53,6 +53,17 @@ def get_openrouter_api_key() -> str | None:
     return key or None
 
 
+def get_openai_api_key() -> str | None:
+    key = (os.getenv("OPENAI_API_KEY") or "").strip()
+    return key or None
+
+
+def get_openai_base_url() -> str | None:
+    """Optional OpenAI-compatible gateway (e.g. Pardis Cloud)."""
+    url = (os.getenv("OPENAI_BASE_URL") or "").strip().rstrip("/")
+    return url or None
+
+
 def get_runtime_llm_selection() -> dict[str, str] | None:
     """Return the UI-selected provider/model, if any."""
     if not _runtime_selection:
@@ -76,7 +87,7 @@ def set_runtime_llm_selection(provider: str, model: str) -> dict[str, str]:
     if not model_name:
         raise ValueError("model is required")
 
-    if provider_key == "openai" and not os.getenv("OPENAI_API_KEY"):
+    if provider_key == "openai" and not get_openai_api_key():
         raise ValueError("OPENAI_API_KEY is not configured")
     if provider_key == "openrouter" and not get_openrouter_api_key():
         raise ValueError("OPENROUTER_API_KEY is not configured")
@@ -138,6 +149,27 @@ def list_openrouter_models() -> list[dict[str, str]]:
     return models
 
 
+def list_openai_models() -> list[dict[str, str]]:
+    """Return configured OpenAI-compatible model options for the UI."""
+    if not get_openai_api_key():
+        return []
+
+    raw = (
+        os.getenv("OPENAI_MODELS")
+        or os.getenv("OPENAI_MODEL")
+        or "gpt-4o-mini"
+    )
+    models: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        name = part.strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        models.append({"provider": "openai", "model": name})
+    return models
+
+
 def list_available_llms() -> list[dict[str, str]]:
     """Return models the UI can select (Ollama + OpenRouter + OpenAI).
 
@@ -170,25 +202,38 @@ def list_available_llms() -> list[dict[str, str]]:
             models.append(item)
             seen.add(key)
 
-    if os.getenv("OPENAI_API_KEY"):
-        openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
-        key = ("openai", openai_model)
+    for item in list_openai_models():
+        key = (item["provider"], item["model"])
         if key not in seen:
-            models.append({"provider": "openai", "model": openai_model})
+            models.append(item)
+            seen.add(key)
     return models
 
 
 def _cloud_fallback_choice() -> dict[str, Any]:
+    preferred = (os.getenv("LLM_PROVIDER") or "").strip().lower()
+    if preferred == "openai" and get_openai_api_key():
+        return {
+            "provider": "openai",
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
+            "source": "env",
+        }
+    if preferred == "openrouter" and get_openrouter_api_key():
+        model = (
+            os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL).strip()
+            or DEFAULT_OPENROUTER_MODEL
+        )
+        return {"provider": "openrouter", "model": model, "source": "env"}
     if get_openrouter_api_key():
         model = (
             os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL).strip()
             or DEFAULT_OPENROUTER_MODEL
         )
         return {"provider": "openrouter", "model": model, "source": "env"}
-    if os.getenv("OPENAI_API_KEY"):
+    if get_openai_api_key():
         return {
             "provider": "openai",
-            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
             "source": "env",
         }
     return {"provider": None, "model": None, "source": "disabled"}
@@ -213,8 +258,9 @@ def resolve_llm_choice(model: str | None = None) -> dict[str, Any]:
             return {"provider": "ollama", "model": ollama_model, "source": "env"}
         return _cloud_fallback_choice()
 
-    # Prefer OpenRouter when explicitly configured as the default cloud LLM.
-    if os.getenv("OPENROUTER_API_KEY") and os.getenv("LLM_PROVIDER", "").strip().lower() == "openrouter":
+    provider = (os.getenv("LLM_PROVIDER") or "").strip().lower()
+    # Prefer the configured cloud provider when explicitly selected.
+    if provider in {"openai", "openrouter"}:
         return _cloud_fallback_choice()
 
     return {"provider": "ollama", "model": DEFAULT_OLLAMA_MODEL, "source": "default"}
@@ -291,6 +337,37 @@ def _build_openrouter_llm(model_name: str, temperature: float) -> ChatOpenAI:
     return ChatOpenAI(**kwargs)
 
 
+def _build_openai_llm(model_name: str, temperature: float) -> ChatOpenAI:
+    api_key = get_openai_api_key()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    base_url = get_openai_base_url()
+    # Cloud gateways (esp. reasoning models) can exceed 90s on cold start.
+    timeout_s = float(os.getenv("OPENAI_TIMEOUT", "180"))
+    max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "1024"))
+    max_retries = int(os.getenv("OPENAI_MAX_RETRIES", "0"))
+    logger.info(
+        "Using OpenAI-compatible model '%s'%s (timeout=%ss, max_tokens=%s)",
+        model_name,
+        f" at {base_url}" if base_url else "",
+        timeout_s,
+        max_tokens,
+    )
+    # Separate connect vs read so a hung generation fails on read, not connect.
+    request_timeout = httpx.Timeout(timeout_s, connect=min(30.0, timeout_s))
+    kwargs: dict[str, Any] = {
+        "model": model_name,
+        "temperature": temperature,
+        "api_key": api_key,
+        "timeout": request_timeout,
+        "max_retries": max_retries,
+        "max_tokens": max_tokens,
+    }
+    if base_url:
+        kwargs["base_url"] = base_url
+    return ChatOpenAI(**kwargs)
+
+
 def get_llm(
     model: str | None = None,
     temperature: float = 0.3,
@@ -301,7 +378,7 @@ def get_llm(
       1. Explicit ``model`` argument (Ollama).
       2. Runtime UI selection (Ollama / OpenRouter / OpenAI).
       3. ``OLLAMA_MODEL`` env — set to ``""`` to disable Ollama and fall back to cloud.
-      4. ``LLM_PROVIDER=openrouter`` with ``OPENROUTER_API_KEY``.
+      4. ``LLM_PROVIDER=openai|openrouter`` with the matching API key.
       5. Default Ollama model ``gemma3n:e4b``.
       6. OpenRouter / OpenAI if keys are set.
       7. FakeLLM otherwise.
@@ -310,7 +387,6 @@ def get_llm(
     provider = choice.get("provider")
     selected_model = choice.get("model")
     ollama_base_url = get_ollama_base_url()
-    openai_api_key = os.getenv("OPENAI_API_KEY")
 
     if provider == "ollama" and selected_model:
         try:
@@ -331,18 +407,15 @@ def get_llm(
         except Exception as exc:
             logger.warning("Failed to initialize OpenRouter (%s); falling back.", exc)
 
-    if provider == "openai" and selected_model and openai_api_key:
-        logger.info("Using OpenAI model '%s'", selected_model)
-        return ChatOpenAI(
-            model=selected_model,
-            temperature=temperature,
-            api_key=openai_api_key,
-            timeout=float(os.getenv("OPENAI_TIMEOUT", "90")),
-            max_retries=1,
-        )
+    if provider == "openai" and selected_model and get_openai_api_key():
+        try:
+            return _build_openai_llm(selected_model, temperature)
+        except Exception as exc:
+            logger.warning("Failed to initialize OpenAI (%s); falling back.", exc)
 
     # Fallbacks when primary provider failed or was disabled.
-    if get_openrouter_api_key():
+    preferred = (os.getenv("LLM_PROVIDER") or "").strip().lower()
+    if preferred != "openai" and get_openrouter_api_key():
         try:
             return _build_openrouter_llm(
                 selected_model
@@ -353,14 +426,16 @@ def get_llm(
         except Exception as exc:
             logger.warning("OpenRouter fallback failed (%s).", exc)
 
-    if openai_api_key:
-        openai_model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        logger.info("Using OpenAI model '%s'", openai_model)
-        return ChatOpenAI(
-            model=openai_model,
-            temperature=temperature,
-            api_key=openai_api_key,
-        )
+    if get_openai_api_key():
+        try:
+            return _build_openai_llm(
+                selected_model
+                or os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+                or "gpt-4o-mini",
+                temperature,
+            )
+        except Exception as exc:
+            logger.warning("OpenAI fallback failed (%s).", exc)
 
     logger.warning("No LLM configured; using FakeLLM for agent responses.")
     return FakeLLM()

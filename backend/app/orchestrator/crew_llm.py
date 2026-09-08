@@ -65,8 +65,8 @@ def get_crew_llm(llm: Any | None = None) -> BaseLLM | LLM:
         model = getattr(llm, "model_name", None) or getattr(llm, "model", "gpt-4o-mini")
         api_key = (
             getattr(llm, "openai_api_key", None)
-            or os.getenv("OPENROUTER_API_KEY")
             or os.getenv("OPENAI_API_KEY")
+            or os.getenv("OPENROUTER_API_KEY")
         )
         base_url = getattr(llm, "openai_api_base", None) or getattr(llm, "base_url", None)
         kwargs: dict[str, Any] = {
