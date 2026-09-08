@@ -1,0 +1,42 @@
+# ResearchPilot — package-only Docker stack (Goal 2, dev-first).
+#
+# Single-worker backend + nginx-served static frontend.
+# State is in-memory/process-local, so this stack is intentionally NOT
+# horizontally scalable yet — see docs/DEPLOYMENT.md. Scale-out is deferred
+# to the persistence/identity work in later goals.
+#
+#   docker compose up --build
+#   frontend  -> http://localhost:3006
+#   backend   -> http://localhost:8004  (docs: /docs, health: /health)
+
+services:
+  backend:
+    build: ./backend
+    image: researchpilot-backend:local
+    ports:
+      - "8004:8004"
+    env_file:
+      # LLM keys (GLM/DeepSeek/OpenRouter/OpenAI) live here — never committed.
+      - path: ./backend/.env
+        required: false
+    environment:
+      # Browser origins allowed to call the API (comma-separated).
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3006,http://127.0.0.1:3006}
+      # Reach an Ollama running on the host (optional local LLM).
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: researchpilot-frontend:local
+    ports:
+      - "3006:80"
+    environment:
+      # Where the browser reaches the backend. Defaults to the host-published
+      # port above, which works because the browser runs on the host.
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:8004}
+    depends_on:
+      - backend
+    restart: unless-stopped

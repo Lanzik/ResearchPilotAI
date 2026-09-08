@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:8004';
+const API_BASE_URL = (window.RP_CONFIG && window.RP_CONFIG.apiBaseUrl) || 'http://localhost:8004';
 const PAPERS_PER_PAGE = 5;
 
 const state = {
