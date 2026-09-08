@@ -9,3 +9,7 @@ __pycache__/
 .env
 backend/.env
 **/.env
+
+# Design review artifacts
+rp-redesign-*.png
+.playwright-mcp/

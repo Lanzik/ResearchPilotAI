@@ -5,10 +5,39 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ResearchPilot — Unified Workspace</title>
     <meta name="description" content="Research, writing, and STORM studios in one workspace">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%2327506e'/%3E%3Cpath d='M10 10c2.4-1 4.8-1 7.2 0v15c-2.4-1-4.8-1-7.2 0z' fill='%23cfe0ec'/%3E%3Cpath d='M26 10c-2.4-1-4.8-1-7.2 0v15c2.4-1 4.8-1 7.2 0z' fill='%23fdfbf6'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // Retone the whole app (utility classes in markup + JS) to the
+        // scholarly warm-paper / ink-blue design system in one place.
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+                        display: ['Fraunces', 'Georgia', 'serif'],
+                    },
+                    colors: {
+                        // warm paper neutrals (replaces cold slate)
+                        slate: {
+                            50: '#f6f2ea', 100: '#f1ebe0', 200: '#e7dfd1', 300: '#d9cfbd',
+                            400: '#a89f90', 500: '#6a6357', 600: '#554e43', 700: '#413b32',
+                            800: '#2b271f', 900: '#221e18', 950: '#17140f',
+                        },
+                        // deep ink-blue accent (replaces indigo AI gradient)
+                        indigo: {
+                            50: '#e8eef3', 100: '#d7e2ea', 200: '#bacedb', 300: '#93b1c6',
+                            400: '#5f88a6', 500: '#396685', 600: '#27506e', 700: '#1f3f57',
+                            800: '#1b3247', 900: '#182a3b', 950: '#0f1a26',
+                        },
+                    },
+                },
+            },
+        };
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/styles.css">
     <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
 </head>
@@ -19,17 +48,17 @@
                 <div class="flex items-center gap-3">
                     <div class="brand-mark" aria-hidden="true">
                         <svg viewBox="0 0 36 36" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <rect width="36" height="36" rx="10" fill="#4f46e5"/>
-                            <path d="M10 9.5c2.4-1.1 4.8-1.1 7.2 0v16.2c-2.4-1.1-4.8-1.1-7.2 0V9.5Z" fill="#e0e7ff"/>
-                            <path d="M26 9.5c-2.4-1.1-4.8-1.1-7.2 0v16.2c2.4-1.1 4.8-1.1 7.2 0V9.5Z" fill="#fff"/>
-                            <path d="M18 9.5v16.2" stroke="#a5b4fc" stroke-width="1.4" stroke-linecap="round"/>
-                            <path d="M12.2 13h3.2M12.2 16h3.2M12.2 19h2.4" stroke="#818cf8" stroke-width="1.2" stroke-linecap="round"/>
-                            <path d="M20.6 13h3.2M20.6 16h3.2M20.6 19h2.4" stroke="#c7d2fe" stroke-width="1.2" stroke-linecap="round"/>
+                            <rect width="36" height="36" rx="10" fill="#27506e"/>
+                            <path d="M10 9.5c2.4-1.1 4.8-1.1 7.2 0v16.2c-2.4-1.1-4.8-1.1-7.2 0V9.5Z" fill="#cfe0ec"/>
+                            <path d="M26 9.5c-2.4-1.1-4.8-1.1-7.2 0v16.2c2.4-1.1 4.8-1.1 7.2 0V9.5Z" fill="#fdfbf6"/>
+                            <path d="M18 9.5v16.2" stroke="#8fb0c6" stroke-width="1.4" stroke-linecap="round"/>
+                            <path d="M12.2 13h3.2M12.2 16h3.2M12.2 19h2.4" stroke="#6d97b3" stroke-width="1.2" stroke-linecap="round"/>
+                            <path d="M20.6 13h3.2M20.6 16h3.2M20.6 19h2.4" stroke="#aecad9" stroke-width="1.2" stroke-linecap="round"/>
                         </svg>
                     </div>
                     <div>
-                        <h1 class="font-semibold text-slate-900 leading-tight">ResearchPilot</h1>
-                        <p class="text-xs text-slate-500">Unified Workspace (Phase 6)</p>
+                        <h1 class="brand-name text-lg font-semibold text-slate-900 leading-tight">ResearchPilot</h1>
+                        <p class="text-xs text-slate-500 tracking-wide">Research workspace</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 sm:gap-3">
