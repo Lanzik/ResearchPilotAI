@@ -13,3 +13,4 @@ backend/.env
 # Design review artifacts
 rp-redesign-*.png
 .playwright-mcp/
+rp-*.png

@@ -2613,7 +2613,7 @@ function mountStormMindMapGraph(session) {
             font: {
                 color: isHub || node.group === 'topic' ? '#fff' : '#0f172a',
                 size: node.group === 'topic' ? 16 : 12,
-                face: 'Inter, system-ui, sans-serif',
+                face: 'Plus Jakarta Sans, system-ui, sans-serif',
             },
             borderWidth: 1,
             size: node.group === 'topic' ? 28 : (isHub ? 20 : 12),
@@ -2629,7 +2629,7 @@ function mountStormMindMapGraph(session) {
         color: { color: '#cbd5e1', highlight: '#6366f1' },
         font: { size: 9, color: '#94a3b8', strokeWidth: 0 },
         arrows: { to: { enabled: true, scaleFactor: 0.6 } },
-        smooth: { type: 'cubicBezier', forceDirection: 'horizontal', roundness: 0.45 },
+        smooth: { enabled: true, type: 'continuous', roundness: 0.5 },
     })));
 
     stormMindMapNetwork = new vis.Network(canvas, { nodes, edges }, {
@@ -2641,20 +2641,19 @@ function mountStormMindMapGraph(session) {
             zoomView: true,
             dragNodes: true,
         },
-        physics: false,
-        layout: {
-            hierarchical: {
-                enabled: true,
-                direction: 'LR',
-                sortMethod: 'directed',
-                levelSeparation: 180,
-                nodeSpacing: 120,
-                treeSpacing: 140,
-                blockShifting: true,
-                edgeMinimization: true,
-                parentCentralization: true,
+        physics: {
+            enabled: true,
+            solver: 'forceAtlas2Based',
+            stabilization: { enabled: true, iterations: 260, fit: true },
+            forceAtlas2Based: {
+                gravitationalConstant: -55,
+                centralGravity: 0.008,
+                springLength: 95,
+                springConstant: 0.08,
+                avoidOverlap: 0.7,
             },
         },
+        layout: { improvedLayout: true },
         nodes: {
             shadow: { enabled: true, color: 'rgba(15,23,42,0.12)', size: 6, x: 0, y: 2 },
         },
